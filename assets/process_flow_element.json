@@ -1,0 +1,257 @@
+{
+  "steps": [
+    {
+      "step": "点击创建广告",
+      "action": "click",
+      "selector": "#create-ad-btn",
+      "description": "在主页点击创建广告按钮"
+    },
+    {
+      "step": "选择渠道模版",
+      "action": "click",
+      "selector": "{{template_selector}}",
+      "description": "在模版选择窗口点击对应渠道的模版"
+    },
+    {
+      "step": "确认选择模版",
+      "action": "click",
+      "selector": "#confirm-template-btn",
+      "description": "确认选择的模版，打开新的广告创建页面"
+    },
+    {
+      "step": "点击账户输入框",
+      "action": "click",
+      "selector": "#account-input",
+      "description": "点击账户ID输入框"
+    },
+    {
+      "step": "输入账户ID",
+      "action": "input_text",
+      "selector": "#account-input",
+      "value": "{{account_ids}}",
+      "description": "输入多个账户ID（自动换行）"
+    },
+    {
+      "step": "点击搜索账户",
+      "action": "click",
+      "selector": "#search-account-btn",
+      "description": "搜索账户"
+    },
+    {
+      "step": "下拉账户个数",
+      "action": "click",
+      "selector": "#account-count-dropdown",
+      "description": "下拉选择账户个数"
+    },
+    {
+      "step": "选择50个",
+      "action": "click",
+      "selector": "#count-50",
+      "description": "选择50个账户"
+    },
+    {
+      "step": "全选账户",
+      "action": "click",
+      "selector": "#select-all-account",
+      "description": "全选账户"
+    },
+    {
+      "step": "确认账户",
+      "action": "click",
+      "selector": "#confirm-account-btn",
+      "description": "确认选择的账户"
+    },
+    {
+      "step": "点击商品库",
+      "action": "click",
+      "selector": "#product-library-btn",
+      "description": "点击商品库按钮"
+    },
+    {
+      "step": "点击短剧名称输入框",
+      "action": "click",
+      "selector": "#drama-name-input",
+      "description": "点击短剧名称输入框"
+    },
+    {
+      "step": "输入短剧名称",
+      "action": "input_text",
+      "selector": "#drama-name-input",
+      "value": "{{drama_name}}",
+      "description": "输入短剧名称（商品库名称）"
+    },
+    {
+      "step": "搜索商品库",
+      "action": "click",
+      "selector": "#search-product-btn",
+      "description": "搜索商品库"
+    },
+    {
+      "step": "清空商品库",
+      "action": "click",
+      "selector": "#clear-product-btn",
+      "description": "清空商品库选择"
+    },
+    {
+      "step": "选择商品库",
+      "action": "click",
+      "selector": "#select-product",
+      "description": "选择第一个商品库"
+    },
+    {
+      "step": "确认商品库",
+      "action": "click",
+      "selector": "#confirm-product-btn",
+      "description": "确认选择的商品库"
+    },
+    {
+      "step": "确认定位",
+      "action": "click",
+      "selector": "#confirm-location-btn",
+      "description": "确认定位信息"
+    },
+    {
+      "step": "清空视频",
+      "action": "click",
+      "selector": "#clear-video-btn",
+      "description": "清空已选择的视频"
+    },
+    {
+      "step": "点击编辑视频",
+      "action": "click",
+      "selector": "#edit-video-btn",
+      "description": "点击编辑视频按钮"
+    },
+    {
+      "step": "批量添加素材",
+      "action": "click",
+      "selector": "#batch-add-material-btn",
+      "description": "点击批量添加素材按钮"
+    },
+    {
+      "step": "点击素材输入框",
+      "action": "click",
+      "selector": "#material-input",
+      "description": "点击素材名称输入框"
+    },
+    {
+      "step": "输入素材名称",
+      "action": "input_text",
+      "selector": "#material-input",
+      "value": "{{material_name}}",
+      "description": "输入素材名称"
+    },
+    {
+      "step": "点击搜索素材",
+      "action": "click",
+      "selector": "#search-material-btn",
+      "description": "搜索素材"
+    },
+    {
+      "step": "全选素材",
+      "action": "click",
+      "selector": "#select-all-material",
+      "description": "全选素材"
+    },
+    {
+      "step": "提交素材",
+      "action": "click",
+      "selector": "#submit-material-btn",
+      "description": "提交选择的素材"
+    },
+    {
+      "step": "乱序素材",
+      "action": "click",
+      "selector": "#shuffle-material-btn",
+      "description": "乱序素材顺序"
+    },
+    {
+      "step": "确认提交素材",
+      "action": "click",
+      "selector": "#confirm-submit-material-btn",
+      "description": "确认提交素材"
+    },
+    {
+      "step": "乱序标题包",
+      "action": "click",
+      "selector": "#shuffle-title-btn",
+      "description": "乱序标题包"
+    },
+    {
+      "step": "确认乱序标题包",
+      "action": "click",
+      "selector": "#confirm-shuffle-title-btn",
+      "description": "确认乱序标题包"
+    },
+    {
+      "step": "清空落地页",
+      "action": "click",
+      "selector": "#clear-landing-page-btn",
+      "description": "清空落地页"
+    },
+    {
+      "step": "打开落地页",
+      "action": "click",
+      "selector": "#open-landing-page-btn",
+      "description": "打开落地页配置"
+    },
+    {
+      "step": "手动填写",
+      "action": "click",
+      "selector": "#manual-fill-btn",
+      "description": "选择手动填写"
+    },
+    {
+      "step": "全部相同",
+      "action": "click",
+      "selector": "#all-same-btn",
+      "description": "选择全部相同"
+    },
+    {
+      "step": "点击落地页输入框",
+      "action": "click",
+      "selector": "#landing-page-input",
+      "description": "点击落地页URL输入框"
+    },
+    {
+      "step": "输入落地页",
+      "action": "input_text",
+      "selector": "#landing-page-input",
+      "value": "{{landing_page_url}}",
+      "description": "输入落地页URL"
+    },
+    {
+      "step": "确认落地页",
+      "action": "click",
+      "selector": "#confirm-landing-page-btn",
+      "description": "确认落地页配置"
+    },
+    {
+      "step": "生成广告预览",
+      "action": "click",
+      "selector": "#generate-preview-btn",
+      "description": "生成广告预览"
+    },
+    {
+      "step": "全部提交",
+      "action": "click",
+      "selector": "#submit-all-btn",
+      "description": "全部提交"
+    },
+    {
+      "step": "确认提交",
+      "action": "click",
+      "selector": "#confirm-submit-btn",
+      "description": "确认提交广告"
+    }
+  ]
+}
+
+# 注意事项：
+# 1. selector 字段需要使用实际的元素选择器（从Chrome开发者工具获取）
+# 2. {{account_ids}} 会被替换为实际的账户ID列表（自动换行）
+# 3. {{drama_name}} 会被替换为实际的短剧名称
+# 4. {{material_name}} 会被替换为实际的素材名称
+# 5. {{template_selector}} 会被替换为对应渠道的模版选择器
+# 6. {{landing_page_url}} 会被替换为落地页URL（如果需要）
+# 7. action 类型：click（点击）、input_text（输入文本）、select（选择）、wait（等待）

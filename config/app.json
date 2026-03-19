@@ -1,0 +1,37 @@
+{
+  "description": "应用程序统一配置文件",
+  "version": "1.0.0",
+  
+  "browser": {
+    "debug_url": "http://localhost:9222",
+    "connection_timeout": 30,
+    "page_timeout": 30000
+  },
+  
+  "scheduler": {
+    "concurrent_limit": 3,
+    "max_retries": 3,
+    "retry_base_delay": 1.0,
+    "retry_max_delay": 30.0
+  },
+  
+  "drama_queue": {
+    "concurrent_limit": 3,
+    "auto_save_interval": 60
+  },
+  
+  "logging": {
+    "level": "INFO",
+    "file_enabled": true,
+    "file_path": "logs/automation.log",
+    "max_file_size": 10485760,
+    "backup_count": 5,
+    "console_enabled": true
+  },
+  
+  "paths": {
+    "config_dir": "config",
+    "progress_dir": "progress",
+    "logs_dir": "logs"
+  }
+}

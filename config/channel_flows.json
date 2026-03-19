@@ -1,0 +1,54 @@
+{
+  "flow_types": {
+    "standard": {
+      "name": "标准流程",
+      "description": "番茄渠道标准流程 - 包含字节小程序",
+      "steps": [
+        {"id": 1, "name": "点击更改按钮", "method": "_step1_click_change_button"},
+        {"id": 2, "name": "点击清空按钮", "method": "_step2_click_clear_button"},
+        {"id": 3, "name": "点击批量搜索", "method": "_step3_click_batch_search"},
+        {"id": 5, "name": "输入账户ID", "method": "_step5_input_accounts"},
+        {"id": 6, "name": "点击搜索", "method": "_step6_click_search"},
+        {"id": 7, "name": "选择账户", "method": "_step7_select_accounts"},
+        {"id": 8, "name": "点击确定", "method": "_step8_click_confirm"},
+        {"id": 9, "name": "关联产品", "method": "_step9_click_associate_product"},
+        {"id": 10, "name": "短剧配置", "method": "_steps10_to_15_drama_config"},
+        {"id": 16, "name": "字节小程序刷新", "method": "_steps16_to_17_refresh"},
+        {"id": 18, "name": "完成操作", "method": "_steps18_to_28_complete"}
+      ],
+      "features": {
+        "mini_program": true,
+        "multi_account_refresh": true,
+        "mini_program_link": true,
+        "landing_page": false
+      }
+    },
+    "native_app": {
+      "name": "端原生流程",
+      "description": "端原生渠道流程 - 使用落地页替代小程序链接",
+      "steps": [
+        {"id": 1, "name": "点击更改按钮", "method": "_step1_click_change_button"},
+        {"id": 2, "name": "点击清空按钮", "method": "_step2_click_clear_button"},
+        {"id": 3, "name": "点击批量搜索", "method": "_step3_click_batch_search"},
+        {"id": 5, "name": "输入账户ID", "method": "_step5_input_accounts"},
+        {"id": 6, "name": "点击搜索", "method": "_step6_click_search"},
+        {"id": 7, "name": "选择账户", "method": "_step7_select_accounts"},
+        {"id": 8, "name": "点击确定", "method": "_step8_click_confirm"},
+        {"id": 9, "name": "关联产品", "method": "_step9_click_associate_product"},
+        {"id": 10, "name": "短剧配置", "method": "_steps10_to_15_drama_config"},
+        {"id": 18, "name": "端原生完成操作", "method": "_steps_native_complete"}
+      ],
+      "features": {
+        "mini_program": false,
+        "multi_account_refresh": false,
+        "mini_program_link": false,
+        "landing_page": true
+      }
+    }
+  },
+  "channel_flow_mapping": {
+    "10001598760": "standard",
+    "10001598809": "standard",
+    "10001265386": "native_app"
+  }
+}
