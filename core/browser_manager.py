@@ -94,6 +94,65 @@ class BrowserManager:
                 original_error=e
             )
 
+    async def ensure_chrome_running(self, log_callback=None) -> None:
+        """
+        确保 Chrome 浏览器已启动（带调试端口）
+
+        Args:
+            log_callback: 可选的日志回调 (message, level)
+        """
+        import os
+        import socket
+        import subprocess
+
+        def log(msg, level='info'):
+            if log_callback:
+                log_callback(msg, level)
+
+        DEBUG_PORT = 9222
+        CHROME_USER_DATA = r"C:\chrome_profiles\playwright_profile"
+        CHROME_PATHS = [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
+        ]
+
+        def check_chrome_port():
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.settimeout(1)
+                return s.connect_ex(('localhost', DEBUG_PORT)) == 0
+            except:
+                return False
+
+        if check_chrome_port():
+            log("Chrome 调试端口已就绪", 'info')
+            return
+
+        log("正在启动 Chrome...", 'info')
+        for chrome_path in CHROME_PATHS:
+            if os.path.exists(chrome_path):
+                os.makedirs(CHROME_USER_DATA, exist_ok=True)
+                cmd = [
+                    chrome_path,
+                    f'--remote-debugging-port={DEBUG_PORT}',
+                    f'--user-data-dir={CHROME_USER_DATA}',
+                    '--start-maximized',
+                    '--no-first-run',
+                    '--no-default-browser-check'
+                ]
+                subprocess.Popen(cmd, creationflags=getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+                log("Chrome 已启动，等待调试端口就绪...", 'info')
+                # 等待端口就绪
+                for _ in range(15):
+                    await asyncio.sleep(1)
+                    if check_chrome_port():
+                        log("Chrome 调试端口已就绪", 'success')
+                        return
+                log("Chrome 启动超时", 'warning')
+                return
+
+        log("未找到 Chrome", 'error')
+
     async def disconnect(self) -> None:
         """断开浏览器连接"""
         if self._browser is not None:

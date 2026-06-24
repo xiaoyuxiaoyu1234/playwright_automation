@@ -10,6 +10,7 @@ from .progress_manager import ProgressManager
 from .config_hot_reload import ConfigHotReloader
 from .selector_manager import SelectorManager, get_selector_manager
 from .failure_manager import FailureManager, FailedChannel, FailedTaskRecord, get_failure_manager
+from .failure_manager_db import FailureManagerDB, get_failure_manager_db
 from .app_config import (
     ConfigLoader,
     AppConfig,
@@ -57,6 +58,9 @@ from .exceptions import (
     RetryExhaustedError
 )
 
+# 数据库版本的任务队列
+from .drama_task_db import DramaTaskQueueDB, DramaTask as DramaTaskDB, get_drama_task_queue
+
 __all__ = [
     'BrowserManager',
     'ChannelProcessor',
@@ -70,9 +74,11 @@ __all__ = [
     'SelectorManager',
     'get_selector_manager',
     'FailureManager',
+    'FailureManagerDB',
     'FailedChannel',
     'FailedTaskRecord',
     'get_failure_manager',
+    'get_failure_manager_db',
     'ConfigLoader',
     'AppConfig',
     'BrowserConfig',
@@ -112,5 +118,9 @@ __all__ = [
     'DataError',
     'DataLoadError',
     'DataNotFoundError',
-    'RetryExhaustedError'
+    'RetryExhaustedError',
+    # 数据库版本的任务队列
+    'DramaTaskQueueDB',
+    'DramaTaskDB',
+    'get_drama_task_queue',
 ]

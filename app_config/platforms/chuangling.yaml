@@ -1,0 +1,297 @@
+# 创量平台配置
+# 短剧广告投放自动化平台
+
+platform:
+  id: "chuangling"
+  name: "创量平台"
+  version: "1.0"
+  description: "字节跳动短剧广告投放平台"
+
+# 基础URL
+base_url: "https://cl.mobgi.com/promotion/ad/toutiao/smart-assistant/batch"
+
+# 平台特性
+features:
+  - name: "mini_program"
+    enabled: true
+    description: "支持字节小程序链接"
+  - name: "multi_account_refresh"
+    enabled: true
+    description: "支持多账户刷新"
+  - name: "landing_page"
+    enabled: false
+    description: "支持落地页"
+  - name: "material_upload"
+    enabled: true
+    description: "支持素材上传"
+
+# 选择器定义
+# 支持多版本，优先使用 default
+selectors:
+  # ========== 账户选择相关 ==========
+  account_change_button:
+    default: '.selector:has(.selector-label:has-text("媒体账户")) button:has-text("更改")'
+
+  account_clear_button:
+    default: '.selected-card-header:has(.select-info:has-text("已选")) button.el-button--mini:has-text("清空")'
+
+  batch_search_button:
+    default: '.cl-search-input [title="批量搜索"]'
+
+  account_input:
+    default: 'input[placeholder="请粘贴或输入账户ID，回车可换行"]'
+
+  account_search_button:
+    default: 'button.el-button--primary.el-button--mini:has-text("搜索")'
+
+  account_checkbox:
+    default: '.el-table-column--selection .el-checkbox__inner'
+
+  table_body_wrapper:
+    default: '.el-table__body-wrapper'
+
+  account_confirm_button:
+    default: 'button:has-text("确定")'
+    v2: '.el-button.el-button--primary.el-button--small:has-text("确定")'
+
+  # ========== 产品选择相关 ==========
+  associate_product_button:
+    default: 'button:has-text("关联产品")'
+
+  product_clear_button:
+    default: 'button.el-button.el-button--text.el-button--mini:has-text("清空")'
+
+  product_keyword_input:
+    default: 'input[placeholder="请输入关键词"]'
+
+  product_query_button:
+    default: 'button:has-text("查询")'
+
+  product_list:
+    default: '.mg-card-body .el-checkbox-group'
+
+  product_checkbox:
+    default: '.el-checkbox .el-checkbox__original'
+
+  dialog_footer:
+    default: '.el-dialog__footer'
+
+  primary_button:
+    default: 'button.el-button--primary'
+
+  # ========== 刷新操作相关 ==========
+  select_mini_program:
+    default: 'span:has-text("选择字节小程序")'
+    v2: 'span.el-popover__reference:has-text("选择字节小程序")'
+
+  multi_account_refresh:
+    default: 'button:has-text("多账户刷新")'
+    v2: 'button.el-button--primary.el-button--small:has-text("多账户刷新")'
+
+  # ========== 快速选择相关 ==========
+  multi_account_quick_select:
+    default: 'button:has-text("多账户快速选择")'
+    v2: 'button.el-button--border.el-button--primary.el-button--small:has-text("多账户快速选择")'
+
+  # ========== 小程序链接相关 ==========
+  mini_program_link_button:
+    default: 'button:has-text("字节小程序链接")'
+    v2: 'button.el-button--default.el-button--small.is-plain:has-text("字节小程序链接")'
+    v3: 'button span.el-popover__reference:has-text("字节小程序链接")'
+
+  startup_param_input:
+    default: 'label[for="miniProgramUrl.params"] + .el-form-item__content input.el-input__inner'
+    v2: 'label.el-form-item__label:has-text("启动参数") ~ .el-form-item__content input.el-input__inner'
+
+  # ========== 创意素材相关 ==========
+  creative_clear_button:
+    default: 'span:has-text("创意素材") ~ .table-header-right-wrapper button:has-text("清空")'
+    v2: '.table-header-right-wrapper button:has-text("清空")'
+    v3: 'button.el-button--text.el-button--small:has-text("清空")'
+
+  creative_edit_button:
+    default: 'tr:has(td button span:has-text("编辑"))'
+
+  creative_history_tab:
+    default: 'span:has-text("历史消耗")'
+
+  creative_near_30days:
+    default: 'span:has-text("近30日")'
+
+  select_all_checkbox:
+    default: 'span.checkbox-label:has-text("全选")'
+
+  # ========== 素材搜索相关 ==========
+  material_search_input:
+    default: 'input.el-input__inner[placeholder*="支持两个关键词"]'
+
+  batch_search_icon:
+    default: 'div[title="批量搜索"]'
+
+  material_popover:
+    default: '.el-popover:has(.textarea-editor)'
+
+  material_popover_input:
+    default: '.input-group input.el-input__inner'
+
+  material_popover_search_button:
+    default: 'button.el-button--primary.el-button--mini:has-text("搜索")'
+
+  material_table:
+    default: '.el-table__body-wrapper .el-table__body'
+
+  loading_mask:
+    default: '.el-loading-mask'
+
+  # ========== 提交相关 ==========
+  submit_button:
+    default: 'button.submit-button, button.el-button--primary:has-text("提交")'
+
+  shuffle_button:
+    default: '.creative-header button.el-button--text:has-text("乱序")'
+
+  table_shuffle_button:
+    default: '.table-header button.el-button--text:has-text("乱序")'
+
+  confirm_button:
+    default: 'button.el-button--primary:has-text("确 定")'
+    v2: 'button.el-button--primary:has-text("确定")'
+    v3: '.el-dialog__wrapper button.el-button--primary:has-text("确 定")'
+    v4: '.el-message-box button.el-button--primary:has-text("确 定")'
+
+  generate_preview_button:
+    default: 'button.el-button--primary:has-text("生成广告预览")'
+
+  # ========== 落地页相关（端原生流程）==========
+  landing_page_clear_button:
+    default: '.table-header:has(span:has-text("落地页")) button:has-text("清空")'
+    v2: 'span:has-text("落地页") ~ .table-header-right-wrapper button:has-text("清空")'
+
+  landing_page_input:
+    default: 'input[placeholder="请输入落地页"]'
+    v2: 'input[placeholder*="落地页"]'
+
+  manual_input_radio:
+    default: '.el-radio-button__inner:has-text("手动填写")'
+
+  all_same_radio:
+    default: '.el-radio-button__inner:has-text("全部相同")'
+
+# ========== 流程定义 ==========
+flows:
+  # 标准流程
+  standard:
+    description: "番茄渠道标准流程 - 包含字节小程序"
+    steps:
+      # 步骤1-3: 账户选择
+      - name: "点击更改按钮"
+        action: click
+        selector: "${selectors.account_change_button.default}"
+        retry: 3
+        timeout: 5000
+
+      - name: "点击清空按钮"
+        action: click
+        selector: "${selectors.account_clear_button.default}"
+        optional: true
+        timeout: 3000
+
+      - name: "点击批量搜索"
+        action: click
+        selector: "${selectors.batch_search_button.default}"
+
+      # 步骤5-8: 输入账户
+      - name: "输入账户ID"
+        action: input
+        selector: "${selectors.account_input.default}"
+        value: "${accounts}"
+
+      - name: "点击搜索"
+        action: click
+        selector: "${selectors.account_search_button.default}"
+
+      - name: "选择账户"
+        action: click
+        selector: "${selectors.account_checkbox.default}"
+
+      - name: "点击确定"
+        action: click
+        selector: "${selectors.account_confirm_button.default}"
+
+      # 步骤9: 关联产品
+      - name: "关联产品"
+        action: click
+        selector: "${selectors.associate_product_button.default}"
+
+      # 步骤10-15: 短剧配置（复杂步骤，需要特殊处理）
+      - name: "短剧配置"
+        action: script
+        value: "drama_config_flow"
+        description: "短剧配置流程：清空→输入关键词→搜索→选择→确定"
+
+      # 步骤16-17: 刷新操作
+      - name: "字节小程序刷新"
+        action: script
+        value: "mini_program_refresh_flow"
+        description: "选择字节小程序→多账户刷新"
+
+      # 步骤18-28: 完成操作
+      - name: "完成操作"
+        action: script
+        value: "complete_flow"
+        description: "等待同步→快速选择→链接→素材→提交"
+
+  # 端原生流程
+  native_app:
+    description: "端原生渠道流程 - 使用落地页替代小程序链接"
+    steps:
+      # 步骤1-9: 与标准流程相同
+      - name: "点击更改按钮"
+        action: click
+        selector: "${selectors.account_change_button.default}"
+
+      - name: "点击清空按钮"
+        action: click
+        selector: "${selectors.account_clear_button.default}"
+        optional: true
+
+      - name: "点击批量搜索"
+        action: click
+        selector: "${selectors.batch_search_button.default}"
+
+      - name: "输入账户ID"
+        action: input
+        selector: "${selectors.account_input.default}"
+        value: "${accounts}"
+
+      - name: "点击搜索"
+        action: click
+        selector: "${selectors.account_search_button.default}"
+
+      - name: "选择账户"
+        action: click
+        selector: "${selectors.account_checkbox.default}"
+
+      - name: "点击确定"
+        action: click
+        selector: "${selectors.account_confirm_button.default}"
+
+      - name: "关联产品"
+        action: click
+        selector: "${selectors.associate_product_button.default}"
+
+      - name: "短剧配置"
+        action: script
+        value: "drama_config_flow"
+
+      # 端原生特有步骤
+      - name: "端原生完成操作"
+        action: script
+        value: "native_complete_flow"
+        description: "素材→提交→乱序→落地页配置"
+
+# 渠道类型映射
+channel_flow_mapping:
+  "10001598760": "standard"
+  "10001598809": "standard"
+  "10001265386": "native_app"

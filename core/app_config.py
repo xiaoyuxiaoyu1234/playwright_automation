@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional, TypeVar, Generic
 from dataclasses import dataclass, field
 
+from .project_root import get_project_root
+
 
 T = TypeVar('T')
 
@@ -19,8 +21,26 @@ T = TypeVar('T')
 class BrowserConfig:
     """浏览器配置"""
     debug_url: str = "http://localhost:9222"
+    debug_port: int = 9222
     connection_timeout: int = 30
     page_timeout: int = 30000
+
+
+@dataclass
+class ServerConfig:
+    """服务配置"""
+    host: str = "127.0.0.1"
+    port: int = 8003
+
+
+@dataclass
+class ChromePathsConfig:
+    """Chrome路径配置"""
+    paths: list = field(default_factory=lambda: [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
+    ])
+    user_data_dir: str = r"C:\chrome_profiles\playwright_profile"
 
 
 @dataclass
@@ -62,6 +82,8 @@ class PathsConfig:
 class AppConfig:
     """应用程序配置"""
     browser: BrowserConfig = field(default_factory=BrowserConfig)
+    server: ServerConfig = field(default_factory=ServerConfig)
+    chrome: ChromePathsConfig = field(default_factory=ChromePathsConfig)
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
     drama_queue: DramaQueueConfig = field(default_factory=DramaQueueConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
@@ -80,8 +102,13 @@ class ConfigLoader:
     ENV_PREFIX = "PLAYWRIGHT_"
     ENV_MAPPINGS = {
         "PLAYWRIGHT_CHROME_DEBUG_URL": ("browser", "debug_url"),
+        "PLAYWRIGHT_CHROME_DEBUG_PORT": ("browser", "debug_port"),
         "PLAYWRIGHT_CONNECTION_TIMEOUT": ("browser", "connection_timeout"),
         "PLAYWRIGHT_PAGE_TIMEOUT": ("browser", "page_timeout"),
+        "PLAYWRIGHT_SERVER_HOST": ("server", "host"),
+        "PLAYWRIGHT_SERVER_PORT": ("server", "port"),
+        "PLAYWRIGHT_CHROME_PATHS": ("chrome", "paths"),
+        "PLAYWRIGHT_CHROME_USER_DATA": ("chrome", "user_data_dir"),
         "PLAYWRIGHT_CONCURRENT_LIMIT": ("scheduler", "concurrent_limit"),
         "PLAYWRIGHT_MAX_RETRIES": ("scheduler", "max_retries"),
         "PLAYWRIGHT_RETRY_BASE_DELAY": ("scheduler", "retry_base_delay"),
@@ -105,7 +132,7 @@ class ConfigLoader:
         if config_path:
             self.config_path = Path(config_path)
         else:
-            self.config_path = Path(__file__).parent.parent / 'config' / 'app.json'
+            self.config_path = get_project_root() / 'config' / 'app.json'
         
         self._config: AppConfig = AppConfig()
         self._raw_config: Dict[str, Any] = {}
@@ -121,13 +148,17 @@ class ConfigLoader:
         """从文件加载配置"""
         if not self.config_path.exists():
             return
-        
+
         try:
             with open(self.config_path, 'r', encoding='utf-8') as f:
                 self._raw_config = json.load(f)
-            
+
             if 'browser' in self._raw_config:
                 self._apply_dict_to_config(self._config.browser, self._raw_config['browser'])
+            if 'server' in self._raw_config:
+                self._apply_dict_to_config(self._config.server, self._raw_config['server'])
+            if 'chrome' in self._raw_config:
+                self._apply_dict_to_config(self._config.chrome, self._raw_config['chrome'])
             if 'scheduler' in self._raw_config:
                 self._apply_dict_to_config(self._config.scheduler, self._raw_config['scheduler'])
             if 'drama_queue' in self._raw_config:
@@ -136,7 +167,7 @@ class ConfigLoader:
                 self._apply_dict_to_config(self._config.logging, self._raw_config['logging'])
             if 'paths' in self._raw_config:
                 self._apply_dict_to_config(self._config.paths, self._raw_config['paths'])
-                
+
         except Exception as e:
             pass
     
@@ -166,11 +197,19 @@ class ConfigLoader:
         section_obj = getattr(self._config, section, None)
         if section_obj is None:
             return
-        
+
         current_value = getattr(section_obj, attr, None)
         if current_value is None:
             return
-        
+
+        # Special handling for chrome.paths (list from JSON string)
+        if section == "chrome" and attr == "paths":
+            try:
+                setattr(section_obj, attr, json.loads(value))
+            except json.JSONDecodeError:
+                pass
+            return
+
         if isinstance(current_value, bool):
             setattr(section_obj, attr, self._to_bool(value))
         elif isinstance(current_value, int):
@@ -203,7 +242,17 @@ class ConfigLoader:
     def browser(self) -> BrowserConfig:
         """获取浏览器配置"""
         return self._config.browser
-    
+
+    @property
+    def server(self) -> ServerConfig:
+        """获取服务配置"""
+        return self._config.server
+
+    @property
+    def chrome(self) -> ChromePathsConfig:
+        """获取Chrome路径配置"""
+        return self._config.chrome
+
     @property
     def scheduler(self) -> SchedulerConfig:
         """获取调度器配置"""
@@ -330,6 +379,16 @@ def get_scheduler_config() -> SchedulerConfig:
 def get_drama_queue_config() -> DramaQueueConfig:
     """获取短剧队列配置"""
     return get_config().drama_queue
+
+
+def get_server_config() -> ServerConfig:
+    """获取服务配置"""
+    return get_config().server
+
+
+def get_chrome_config() -> ChromePathsConfig:
+    """获取Chrome路径配置"""
+    return get_config().chrome
 
 
 def get_logging_config() -> LoggingConfig:

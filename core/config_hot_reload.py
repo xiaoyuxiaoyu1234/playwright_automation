@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Callable, Dict, Any, Optional, List
 from dataclasses import dataclass
 
+from .project_root import get_project_root
+
 
 @dataclass
 class FileWatcher:
@@ -36,7 +38,7 @@ class ConfigHotReloader:
         if config_dir:
             self.config_dir = Path(config_dir)
         else:
-            self.config_dir = Path(__file__).parent.parent / 'config'
+            self.config_dir = Path(__file__).parent.parent / 'app_config'
         
         self.on_channels_changed = on_channels_changed
         self.on_short_dramas_changed = on_short_dramas_changed

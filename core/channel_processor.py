@@ -28,11 +28,12 @@ from .exceptions import (
 )
 from .selector_manager import SelectorManager, get_selector_manager
 from .failure_manager import get_failure_manager, FailedChannel
+from .project_root import get_project_root
 
 
 def load_channel_flows() -> Dict[str, Any]:
     """加载渠道流程配置"""
-    config_path = Path(__file__).parent.parent / "config" / "channel_flows.json"
+    config_path = Path(__file__).parent.parent / "app_config" / "channel_flows.json"
     try:
         with open(config_path, 'r', encoding='utf-8') as f:
             return json.load(f)
@@ -131,7 +132,8 @@ class ChannelProcessor:
         step_timeout: int = 60,
         drama_name: str = "",
         drama_id: str = "",
-        flow_type: str = "standard"
+        flow_type: str = "standard",
+        douyin_accounts: List[str] = None
     ):
         self.browser_manager = browser_manager or BrowserManager.get_instance()
         self.log_callback = log_callback or print
@@ -148,6 +150,7 @@ class ChannelProcessor:
         self.step_timeout = step_timeout
         self.max_retries = max_retries
         self.flow_type = flow_type
+        self.douyin_accounts = douyin_accounts or []
         
         self.flow_config = self._get_flow_config(flow_type)
         self.channel_features = self.flow_config.get("features", {
@@ -394,24 +397,20 @@ class ChannelProcessor:
                     success, _, error, was_timeout = await self._execute_step_with_timeout(
                         step_id, step_method, page, channel_name, accounts
                     )
+                elif method_name == "_steps1_to_8_account_operations":
+                    success, _, error, was_timeout = await self._execute_step_with_timeout(
+                        step_id, step_method, page, channel_name, accounts
+                    )
                 else:
                     success, _, error, was_timeout = await self._execute_step_with_timeout(
                         step_id, step_method, page, channel_name
                     )
-                
+
                 if not success:
                     return self._create_error_result(channel_name, f"{step_name}失败", completed_steps, error, channel_id, step_id)
-                
-                if method_name == "_steps10_to_15_drama_config":
-                    completed_steps += 6
-                elif method_name == "_steps16_to_17_refresh":
-                    completed_steps += 2
-                elif method_name == "_steps18_to_28_complete":
-                    completed_steps += 11
-                elif method_name == "_steps_native_complete":
-                    completed_steps += 16
-                else:
-                    completed_steps += 1
+
+                sub_steps = step_config.get("sub_steps", [])
+                completed_steps += len(sub_steps) if sub_steps else 1
                     
             except Exception as e:
                 return self._create_error_result(channel_name, f"{step_name}异常", completed_steps, e, channel_id, step_id)
@@ -526,8 +525,21 @@ class ChannelProcessor:
         await asyncio.sleep(1)
 
         selector = self.selectors.get_account_selector('change_button')
+        self.log(f"[{channel_name}] 使用选择器: {selector}", 'debug')
+        self.log(f"[{channel_name}] 当前页面URL: {page.url}", 'debug')
+
         change_button = page.locator(selector)
-        if await change_button.count() > 0:
+        count = await change_button.count()
+        self.log(f"[{channel_name}] 找到 {count} 个更改按钮", 'debug')
+
+        if count > 0:
+            # 打印页面HTML片段用于调试
+            try:
+                html = await page.inner_html('body')
+                self.log(f"[{channel_name}] 页面内容长度: {len(html)}", 'debug')
+            except Exception as e:
+                self.log(f"[{channel_name}] 获取页面内容失败: {e}", 'debug')
+
             await change_button.click()
             self.log(f"[{channel_name}] ✓ 更改按钮已点击", 'success')
             await asyncio.sleep(2)
@@ -688,6 +700,37 @@ class ChannelProcessor:
             context="账户选择弹窗"
         )
 
+    async def _steps1_to_8_account_operations(self, page, channel_name: str, accounts: List[str] = None):
+        """步骤1-8（组合）：账户选择全流程 - 更改→清空→批量搜索→输入ID→搜索→勾选→确定"""
+        self.log(f"[{channel_name}] ═══════════ 账户操作（组合） ═══════════", 'info')
+
+        # 步骤1：点击更改按钮
+        await self._step1_click_change_button(page, channel_name)
+
+        # 步骤2：点击清空按钮
+        await self._step2_click_clear_button(page, channel_name)
+
+        # 步骤3：点击批量搜索
+        await self._step3_click_batch_search(page, channel_name)
+
+        # 步骤4：输入账户ID（如果有）
+        if accounts:
+            await self._step5_input_accounts(page, channel_name, accounts)
+        else:
+            self.log(f"[{channel_name}] ⚠ 未提供账户ID，跳过输入步骤", 'warning')
+
+        # 步骤5：点击搜索
+        await self._step6_click_search(page, channel_name)
+
+        # 步骤6：选择账户
+        await self._step7_select_accounts(page, channel_name)
+
+        # 步骤7：点击确定
+        await self._step8_click_confirm(page, channel_name)
+
+        self.log(f"[{channel_name}] ✓ 账户操作完成", 'success')
+        return True
+
     async def _step9_click_associate_product(self, page, channel_name: str):
         self.log(f"[{channel_name}] 步骤9: 点击关联产品按钮...", 'info')
         await asyncio.sleep(0.5)
@@ -704,6 +747,198 @@ class ChannelProcessor:
             selector=selector,
             context="产品关联区域"
         )
+
+    async def _step11_drama_confirm(self, page, channel_name: str):
+        """步骤11：短剧配置后的确认（点击确定按钮）"""
+        self.log(f"[{channel_name}] 步骤11: 点击确定按钮（短剧配置后的确认）...", 'info')
+        await asyncio.sleep(0.5)
+
+        try:
+            confirm_selectors = self.selectors.get_submit_selector('first_confirm_button')
+            confirm_selectors = confirm_selectors if isinstance(confirm_selectors, list) else [confirm_selectors]
+
+            confirm_clicked = False
+            for selector_idx, selector in enumerate(confirm_selectors, 1):
+                try:
+                    all_confirm_btns = page.locator(selector)
+                    count = await all_confirm_btns.count()
+                    self.log(f"[{channel_name}] 选择器{selector_idx}找到 {count} 个确定按钮", 'info')
+
+                    for i in range(count):
+                        try:
+                            btn = all_confirm_btns.nth(i)
+                            is_visible = await btn.is_visible()
+                            if is_visible:
+                                self.log(f"[{channel_name}] 找到可见的确定按钮（选择器{selector_idx}，第 {i+1} 个）", 'info')
+                                try:
+                                    await btn.click(timeout=2000)
+                                    await asyncio.sleep(0.5)
+                                    self.log(f"[{channel_name}] ✓ 已点击确定按钮", 'success')
+                                    confirm_clicked = True
+                                    break
+                                except Exception:
+                                    try:
+                                        await btn.evaluate("el => el.click()")
+                                        await asyncio.sleep(0.5)
+                                        self.log(f"[{channel_name}] ✓ 已通过JavaScript点击确定按钮", 'success')
+                                        confirm_clicked = True
+                                        break
+                                    except Exception:
+                                        continue
+                        except Exception:
+                            continue
+
+                    if confirm_clicked:
+                        break
+                except Exception:
+                    continue
+
+            if not confirm_clicked:
+                self.log(f"[{channel_name}] ⚠ 点击确定按钮失败", 'warning')
+        except Exception as e:
+            self.log(f"[{channel_name}] ⚠ 点击确定按钮失败: {str(e)[:50]}", 'warning')
+
+    async def _steps9_to_11_product_library(self, page, channel_name: str, **kwargs):
+        """步骤9-11（组合）：商品库步骤 - 关联产品→短剧配置→确认"""
+        self.log(f"[{channel_name}] ═══════════ 商品库操作（组合） ═══════════", 'info')
+
+        # 步骤9：点击关联产品
+        await self._step9_click_associate_product(page, channel_name)
+
+        # 步骤10：短剧配置（清空→输入→查询→选产品→确定）
+        await self._steps10_to_15_drama_config(page, channel_name)
+
+        # 步骤11：短剧配置确认
+        await self._step11_drama_confirm(page, channel_name)
+
+        self.log(f"[{channel_name}] ✓ 商品库操作完成", 'success')
+        return True
+
+    async def _step19_click_product_info(self, page, channel_name: str):
+        """步骤19: 点击产品信息按钮"""
+        self.log(f"[{channel_name}] 步骤19: 点击产品信息按钮...", 'info')
+        await asyncio.sleep(0.5)
+
+        # 产品信息按钮（文本在i标签后面）
+        product_info_selector = 'span.el-popover__reference:has-text("产品信息")'
+        product_info_btn = page.locator(product_info_selector).first
+        if await product_info_btn.count() > 0:
+            await product_info_btn.click()
+            await asyncio.sleep(1)
+            self.log(f"[{channel_name}] ✓ 已点击产品信息按钮", 'success')
+            return True
+        # 备选选择器
+        product_info_btn = page.locator('button:has-text("产品信息")').first
+        if await product_info_btn.count() > 0:
+            await product_info_btn.click()
+            await asyncio.sleep(1)
+            self.log(f"[{channel_name}] ✓ 已点击产品信息按钮", 'success')
+            return True
+        raise ElementNotFoundError(
+            element_name="产品信息按钮",
+            selector=product_info_selector,
+            context="产品配置区域"
+        )
+
+    async def _step20_input_product_name(self, page, channel_name: str):
+        """步骤20: 填写产品名称"""
+        self.log(f"[{channel_name}] 步骤20: 填写产品名称...", 'info')
+        await asyncio.sleep(0.5)
+
+        # 获取短剧名称
+        if not self.short_dramas:
+            raise DataNotFoundError(
+                data_type="短剧配置",
+                identifier="short_dramas"
+            )
+        current_drama_name = self.short_dramas[0]
+
+        # 产品名称输入框
+        product_name_input = page.locator('.input-group input[placeholder="1-20个字符"]').first
+        if await product_name_input.count() == 0:
+            raise ElementNotFoundError(
+                element_name="产品名称输入框",
+                selector='.input-group input[placeholder="1-20个字符"]',
+                context="产品信息弹窗"
+            )
+
+        await product_name_input.click()
+        await asyncio.sleep(0.2)
+        # 清空并输入新名称
+        await product_name_input.press('Control+A')
+        await asyncio.sleep(0.1)
+        await product_name_input.press('Backspace')
+        await asyncio.sleep(0.1)
+        await product_name_input.type(current_drama_name)
+        await asyncio.sleep(0.5)
+        self.log(f"[{channel_name}] ✓ 已填写产品名称: {current_drama_name}", 'success')
+        return True
+
+    async def _step21_click_product_confirm(self, page, channel_name: str):
+        """步骤21: 点击产品信息确定按钮"""
+        self.log(f"[{channel_name}] 步骤21: 点击产品信息确定按钮...", 'info')
+        await asyncio.sleep(0.5)
+
+        try:
+            confirm_selectors = self.selectors.get_submit_selector('first_confirm_button')
+            confirm_selectors = confirm_selectors if isinstance(confirm_selectors, list) else [confirm_selectors]
+
+            confirm_clicked = False
+            for selector_idx, selector in enumerate(confirm_selectors, 1):
+                try:
+                    all_confirm_btns = page.locator(selector)
+                    count = await all_confirm_btns.count()
+                    self.log(f"[{channel_name}] 选择器{selector_idx}找到 {count} 个确定按钮", 'info')
+
+                    for i in range(count):
+                        try:
+                            btn = all_confirm_btns.nth(i)
+                            is_visible = await btn.is_visible()
+                            if is_visible:
+                                self.log(f"[{channel_name}] 找到可见的确定按钮（选择器{selector_idx}，第 {i+1} 个）", 'info')
+                                try:
+                                    await btn.click(timeout=2000)
+                                    await asyncio.sleep(0.5)
+                                    self.log(f"[{channel_name}] ✓ 已点击产品信息确定按钮", 'success')
+                                    confirm_clicked = True
+                                    break
+                                except Exception:
+                                    try:
+                                        await btn.evaluate("el => el.click()")
+                                        await asyncio.sleep(0.5)
+                                        self.log(f"[{channel_name}] ✓ 已通过JavaScript点击产品信息确定按钮", 'success')
+                                        confirm_clicked = True
+                                        break
+                                    except Exception:
+                                        continue
+                        except Exception:
+                            continue
+
+                    if confirm_clicked:
+                        break
+                except Exception:
+                    continue
+
+            if not confirm_clicked:
+                self.log(f"[{channel_name}] ⚠ 点击产品信息确定按钮失败", 'warning')
+        except Exception as e:
+            self.log(f"[{channel_name}] ⚠ 点击产品信息确定按钮失败: {str(e)[:50]}", 'warning')
+
+    async def _steps19_to_21_product_info(self, page, channel_name: str):
+        """步骤19-21（组合）：产品信息步骤 - 点击产品信息→填写名称→确定"""
+        self.log(f"[{channel_name}] ═══════════ 产品信息操作（组合） ═══════════", 'info')
+
+        # 步骤19：点击产品信息按钮
+        await self._step19_click_product_info(page, channel_name)
+
+        # 步骤20：填写产品名称
+        await self._step20_input_product_name(page, channel_name)
+
+        # 步骤21：点击确定
+        await self._step21_click_product_confirm(page, channel_name)
+
+        self.log(f"[{channel_name}] ✓ 产品信息操作完成", 'success')
+        return True
 
     async def _steps10_to_15_drama_config(self, page, channel_name: str):
         """步骤10-15：短剧配置"""
@@ -777,29 +1012,53 @@ class ChannelProcessor:
                 context="产品选择弹窗"
             )
 
-        # 步骤14：选中产品
+        # 步骤14：选中产品（验证名称匹配）
         self.log(f"[{channel_name}] 步骤14: 选中产品...", 'info')
         await asyncio.sleep(1.5)
 
-        list_selector = self.selectors.get_product_selector('product_list')
-        product_list = page.locator(list_selector).first
-        if await product_list.count() > 0:
-            checkbox_selector = self.selectors.get_product_selector('product_checkbox')
-            checkbox_input = product_list.locator(checkbox_selector).first
-            if await checkbox_input.count() > 0:
-                await checkbox_input.evaluate("el => el.click()")
-                self.log(f"[{channel_name}] ✓ 已选中第一个产品", 'success')
-            else:
-                raise ElementNotFoundError(
-                    element_name="产品复选框",
-                    selector=checkbox_selector,
-                    context="产品列表"
-                )
-        else:
+        # 获取所有产品名称元素，找到匹配的那个
+        product_names = page.locator('.el-checkbox__label .product-name')
+        name_count = await product_names.count()
+
+        if name_count == 0:
             raise ElementNotFoundError(
                 element_name="产品列表",
-                selector=list_selector,
-                context="产品选择弹窗"
+                selector=".el-checkbox__label .product-name",
+                context="搜索结果为空"
+            )
+
+        # 找到名称匹配的项
+        found_matching = False
+        for i in range(name_count):
+            name_el = product_names.nth(i)
+            try:
+                title = await name_el.get_attribute('title')
+                if title and current_drama_name in title:
+                    # 找到匹配的了，点击这一行的 checkbox
+                    checkbox = name_el.locator('xpath=ancestor::label').locator('input[type="checkbox"]')
+                    if await checkbox.count() > 0:
+                        await checkbox.evaluate("el => el.click()")
+                        self.log(f"[{channel_name}] ✓ 已选中匹配产品: {title}", 'success')
+                        found_matching = True
+                        break
+            except Exception as e:
+                self.log(f"[{channel_name}] 检查第{i+1}个产品失败: {e}", 'warning')
+                continue
+
+        if not found_matching:
+            # 如果没找到匹配的，报错
+            self.log(f"[{channel_name}] ❌ 未找到匹配的产品: {current_drama_name}", 'error')
+            self.log(f"[{channel_name}] 可用产品列表:", 'info')
+            for i in range(name_count):
+                try:
+                    title = await product_names.nth(i).get_attribute('title')
+                    self.log(f"[{channel_name}]   - {title}", 'info')
+                except:
+                    pass
+            raise ElementNotFoundError(
+                element_name="匹配的产品",
+                selector=".el-checkbox__label .product-name",
+                context=f"未找到与 '{current_drama_name}' 匹配的产品"
             )
 
         # 步骤15：点击确定按钮
@@ -843,9 +1102,9 @@ class ChannelProcessor:
 
     async def _steps16_to_17_refresh(self, page, channel_name: str):
         """步骤16-17：字节小程序和多账户刷新"""
-        
+
         self.log(f"[{channel_name}] ═══════════ 步骤16-17: 刷新操作 ═══════════", 'info')
-        
+
         self.log(f"[{channel_name}] 步骤16: 点击'选择字节小程序'...", 'info')
         await asyncio.sleep(1)
 
@@ -855,15 +1114,15 @@ class ChannelProcessor:
         for i, selector in enumerate(select_button_selectors, 1):
             try:
                 select_button = page.locator(selector).first
-                
+
                 if await select_button.count() > 0:
                     self.log(f"[{channel_name}] 找到'选择字节小程序'按钮（方式{i}）", 'info')
-                    
+
                     try:
                         await select_button.wait_for(state='visible', timeout=3000)
                     except Exception:
                         pass
-                    
+
                     try:
                         await select_button.click(timeout=3000)
                         await asyncio.sleep(0.5)
@@ -888,15 +1147,15 @@ class ChannelProcessor:
         for i, selector in enumerate(refresh_button_selectors, 1):
             try:
                 refresh_button = page.locator(selector).first
-                
+
                 if await refresh_button.count() > 0:
                     self.log(f"[{channel_name}] 找到'多账户刷新'按钮（方式{i}）", 'info')
-                    
+
                     try:
                         await refresh_button.wait_for(state='visible', timeout=3000)
                     except Exception:
                         pass
-                    
+
                     try:
                         await refresh_button.click(timeout=3000)
                         await asyncio.sleep(0.5)
@@ -1530,7 +1789,15 @@ class ChannelProcessor:
             return
 
         current_drama = self.short_dramas[0]
-        materials = self.short_drama_materials.get(current_drama, [])
+        materials_raw = self.short_drama_materials.get(current_drama, [])
+
+        # 处理素材格式：可能是 list 或 newline 分隔的 string
+        if isinstance(materials_raw, str):
+            materials = [m.strip() for m in materials_raw.split('\n') if m.strip()]
+        elif isinstance(materials_raw, list):
+            materials = materials_raw
+        else:
+            materials = []
 
         if not materials:
             self.log(f"[{channel_name}] ⚠ 短剧'{current_drama}'没有配置素材名称", 'warning')
@@ -1871,23 +2138,9 @@ class ChannelProcessor:
 
         self.log(f"[{channel_name}] ✓ 指定素材名称添加完成", 'success')
 
-    async def _add_custom_material_only(self, page, channel_name: str):
-        """只添加指定素材名称，不执行后续的提交、乱序等操作（用于端原生流程）"""
-        self.log(f"[{channel_name}] ═══════════ 添加指定素材名称 ═══════════", 'info')
-
-        if not self.short_dramas:
-            self.log(f"[{channel_name}] ⚠ 没有配置短剧名称", 'warning')
-            return
-
-        current_drama = self.short_dramas[0]
-        materials = self.short_drama_materials.get(current_drama, [])
-
-        if not materials:
-            self.log(f"[{channel_name}] ⚠ 短剧'{current_drama}'没有配置素材名称", 'warning')
-            return
-
-        self.log(f"[{channel_name}] 共 {len(materials)} 个素材", 'info')
-
+    async def _step_material_search_click(self, page, channel_name: str):
+        """子步骤: 点击素材区域的批量搜索图标"""
+        self.log(f"[{channel_name}] 步骤: 点击'批量搜索'图标...", 'info')
         await asyncio.sleep(1)
 
         try:
@@ -1910,16 +2163,25 @@ class ChannelProcessor:
                             self.log(f"[{channel_name}] ✓ 已通过JavaScript点击'批量搜索'", 'success')
                         except Exception as e:
                             self.log(f"[{channel_name}] ⚠ 点击'批量搜索'失败: {str(e)[:50]}", 'warning')
-                            return
                 else:
                     self.log(f"[{channel_name}] ⚠ 未找到素材区域的'批量搜索'", 'warning')
-                    return
             else:
                 self.log(f"[{channel_name}] ⚠ 未找到素材搜索输入框", 'warning')
-                return
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击'批量搜索'失败: {str(e)[:50]}", 'warning')
+
+    async def _step_material_search_input(self, page, channel_name: str):
+        """子步骤: 在弹出层中粘贴短剧名称作为素材"""
+        self.log(f"[{channel_name}] 步骤: 输入素材名称...", 'info')
+        await asyncio.sleep(0.3)
+
+        drama_name = self.drama_name or (self.short_dramas[0] if self.short_dramas else '')
+        if not drama_name:
+            self.log(f"[{channel_name}] ⚠ 没有配置短剧名称", 'warning')
             return
+
+        materials = [drama_name]
+        self.log(f"[{channel_name}] 使用短剧名称作为素材: {drama_name}", 'info')
 
         try:
             popover_selector = self.selectors.get_material_search_selector('popover_textarea')
@@ -1942,7 +2204,6 @@ class ChannelProcessor:
                 await page.evaluate(f'''() => {{
                     navigator.clipboard.writeText(`{materials_text.replace('`', '\\`')}`);
                 }}''')
-
                 await asyncio.sleep(0.2)
 
                 await page.keyboard.press('Control+v')
@@ -1954,9 +2215,15 @@ class ChannelProcessor:
                 return
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 输入素材名称失败: {str(e)[:50]}", 'warning')
-            return
+
+    async def _step_material_search_confirm(self, page, channel_name: str):
+        """子步骤: 点击搜索按钮"""
+        self.log(f"[{channel_name}] 步骤: 点击搜索按钮...", 'info')
+        await asyncio.sleep(0.3)
 
         try:
+            popover_selector = self.selectors.get_material_search_selector('popover_textarea')
+            popover = page.locator(popover_selector).first
             search_btn_selector = self.selectors.get_material_search_selector('popover_search_button')
             search_btn = popover.locator(search_btn_selector).first
             if await search_btn.count() > 0:
@@ -1972,19 +2239,18 @@ class ChannelProcessor:
                         self.log(f"[{channel_name}] ✓ 已通过JavaScript点击搜索按钮", 'success')
                     except Exception as e:
                         self.log(f"[{channel_name}] ⚠ 点击搜索按钮失败: {str(e)[:50]}", 'warning')
-                        return
             else:
                 self.log(f"[{channel_name}] ⚠ 未找到弹出层内的搜索按钮", 'warning')
-                return
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击搜索按钮失败: {str(e)[:50]}", 'warning')
-            return
 
+    async def _step_material_select_all(self, page, channel_name: str):
+        """子步骤: 等待素材列表加载并全选"""
+        self.log(f"[{channel_name}] 步骤: 全选搜索结果...", 'info')
         await asyncio.sleep(0.5)
 
         try:
             self.log(f"[{channel_name}] 等待素材列表加载...", 'info')
-
             try:
                 loading_selector = self.selectors.get_material_search_selector('loading_mask')
                 loading_mask = page.locator(loading_selector)
@@ -2016,9 +2282,7 @@ class ChannelProcessor:
             else:
                 self.log(f"[{channel_name}] ⚠ 未找到'全选'", 'warning')
         except Exception as e:
-            self.log(f"[{channel_name}] ⚠ 点击'全选'失败: {str(e)[:50]}", 'warning')
-
-        self.log(f"[{channel_name}] ✓ 指定素材名称添加完成", 'success')
+            self.log(f"[{channel_name}] ⚠ 全选操作失败: {str(e)[:50]}", 'warning')
 
     def get_drama_link(self, drama_name: str, channel_name: str) -> str:
         """获取短剧在指定渠道的链接"""
@@ -2027,62 +2291,82 @@ class ChannelProcessor:
             return channel_links.get(channel_name, "")
         return ""
 
-    async def _steps_native_complete(self, page, channel_name: str):
-        """端原生渠道完成操作 - 使用落地页替代小程序链接"""
-        
-        self.log(f"[{channel_name}] ═══════════ 端原生完成操作 ═══════════", 'info')
-        
-        # 步骤1：点击确定按钮（短剧配置后的确认）
-        self.log(f"[{channel_name}] 步骤1: 点击确定按钮...", 'info')
+    async def _steps_douyin(self, page, channel_name: str):
+        """抖音号步骤 - 点击抖音号→清空→多账户刷新→选择→确认"""
+        self.log(f"[{channel_name}] ═══════════ 抖音号步骤 ═══════════", 'info')
+
+        await self._step_click_douyin_id(page, channel_name)
+        await self._step_click_douyin_clear(page, channel_name)
+        await self._step_click_multi_refresh(page, channel_name)
+        await self._step_select_douyin_accounts(page, channel_name)
+        await self._step_click_confirm1(page, channel_name)  # 先关抖音号面板 (dialog_confirm)
+        await self._step_click_confirm2(page, channel_name)  # 再关主弹窗 (first_confirm_button)
+
+        self.log(f"[{channel_name}] ✓ 抖音号步骤完成", 'success')
+        return True
+
+    async def _steps_native_material(self, page, channel_name: str):
+        """端原生素材步骤：清空→编辑→批量添加→提交→乱序→确定"""
+        self.log(f"[{channel_name}] ═══════════ 素材操作 ═══════════", 'info')
+
+        await self._step26_clear_material(page, channel_name)
+        await self._step27_click_edit(page, channel_name)
+        await self._step28_click_batch_add_material(page, channel_name)
+
         await asyncio.sleep(0.5)
 
-        try:
-            confirm_selectors = self.selectors.get_submit_selector('first_confirm_button')
-            confirm_selectors = confirm_selectors if isinstance(confirm_selectors, list) else [confirm_selectors]
-            
-            confirm_clicked = False
-            for selector_idx, selector in enumerate(confirm_selectors, 1):
-                try:
-                    all_confirm_btns = page.locator(selector)
-                    count = await all_confirm_btns.count()
-                    self.log(f"[{channel_name}] 选择器{selector_idx}找到 {count} 个确定按钮", 'info')
+        await self._step_test_keyword_input(page, channel_name)
+        await self._step_fill_search_keyword(page, channel_name)
+        await self._step_material_search_input(page, channel_name)
+        await self._step_test_click_search(page, channel_name)
+        await self._step_test_select_page_size(page, channel_name)
+        await self._step_material_select_all(page, channel_name)
 
-                    for i in range(count):
-                        try:
-                            btn = all_confirm_btns.nth(i)
-                            is_visible = await btn.is_visible()
-                            if is_visible:
-                                self.log(f"[{channel_name}] 找到可见的确定按钮（选择器{selector_idx}，第 {i+1} 个）", 'info')
-                                try:
-                                    await btn.click(timeout=2000)
-                                    await asyncio.sleep(0.5)
-                                    self.log(f"[{channel_name}] ✓ 已点击确定按钮", 'success')
-                                    confirm_clicked = True
-                                    break
-                                except Exception:
-                                    try:
-                                        await btn.evaluate("el => el.click()")
-                                        await asyncio.sleep(0.5)
-                                        self.log(f"[{channel_name}] ✓ 已通过JavaScript点击确定按钮", 'success')
-                                        confirm_clicked = True
-                                        break
-                                    except Exception:
-                                        continue
-                        except Exception:
-                            continue
-                    
-                    if confirm_clicked:
-                        break
-                except Exception:
-                    continue
+        await self._step_submit_material(page, channel_name)
+        await self._step_shuffle_material(page, channel_name)
+        await self._step_confirm_material(page, channel_name)
 
-            if not confirm_clicked:
-                self.log(f"[{channel_name}] ⚠ 点击确定按钮失败", 'warning')
-        except Exception as e:
-            self.log(f"[{channel_name}] ⚠ 点击确定按钮失败: {str(e)[:50]}", 'warning')
+        self.log(f"[{channel_name}] ✓ 素材操作完成", 'success')
+        return True
 
-        # 步骤2：点击创意素材右边的清空按钮
-        self.log(f"[{channel_name}] 步骤2: 点击创意素材右边的清空按钮...", 'info')
+    async def _steps_title_package(self, page, channel_name: str):
+        """标题包步骤 - 乱序并确认"""
+        self.log(f"[{channel_name}] ═══════════ 标题包步骤 ═══════════", 'info')
+
+        await self._step_shuffle_title_package(page, channel_name)
+        await self._step_confirm_title_package(page, channel_name)
+
+        self.log(f"[{channel_name}] ✓ 标题包步骤完成", 'success')
+        return True
+
+    async def _steps_landing_page(self, page, channel_name: str):
+        """落地页步骤 - 清空→编辑→手动填写→全部相同→输入链接→确定"""
+        self.log(f"[{channel_name}] ═══════════ 落地页步骤 ═══════════", 'info')
+
+        await self._step_clear_landing_page(page, channel_name)
+        await self._step_edit_landing_page(page, channel_name)
+        await self._step_manual_fill_landing_page(page, channel_name)
+        await self._step_all_same_landing_page(page, channel_name)
+        await self._step_input_landing_page_url(page, channel_name)
+        await self._step_confirm_landing_page(page, channel_name)
+
+        self.log(f"[{channel_name}] ✓ 落地页步骤完成", 'success')
+        return True
+
+    async def _steps_ad_submit(self, page, channel_name: str):
+        """广告提交步骤 - 生成广告预览 → 全部提交审核"""
+        self.log(f"[{channel_name}] ═══════════ 广告提交步骤 ═══════════", 'info')
+
+        await self._step_generate_preview(page, channel_name)
+        await self._step_all_submit_review(page, channel_name)
+        await self._step_ad_confirm(page, channel_name)
+
+        self.log(f"[{channel_name}] ✓ 广告提交步骤完成", 'success')
+        return True
+
+    async def _step26_clear_material(self, page, channel_name: str):
+        """清空创意素材"""
+        self.log(f"[{channel_name}] 步骤26: 点击创意素材右边的清空按钮...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2092,44 +2376,40 @@ class ChannelProcessor:
                 'button.el-button--text.el-button--small:has-text("清空")',
             ]
 
-            clear_clicked = False
-            for i, selector in enumerate(clear_button_selectors, 1):
+            for selector in clear_button_selectors:
                 try:
                     clear_button = page.locator(selector).first
-
                     if await clear_button.count() > 0:
-                        self.log(f"[{channel_name}] 找到清空按钮（方式{i}）", 'info')
-
+                        self.log(f"[{channel_name}] 找到清空按钮", 'info')
                         try:
                             await clear_button.wait_for(state='visible', timeout=3000)
                         except Exception:
                             pass
-
                         try:
                             await clear_button.click(timeout=2000)
                             await asyncio.sleep(0.5)
                             self.log(f"[{channel_name}] ✓ 已点击清空按钮", 'success')
-                            clear_clicked = True
-                            break
+                            return True
                         except Exception:
                             try:
                                 await clear_button.evaluate("el => el.click()")
                                 await asyncio.sleep(0.5)
                                 self.log(f"[{channel_name}] ✓ 已通过JavaScript点击清空按钮", 'success')
-                                clear_clicked = True
-                                break
+                                return True
                             except Exception:
                                 continue
-                except Exception as e:
+                except Exception:
                     continue
 
-            if not clear_clicked:
-                self.log(f"[{channel_name}] ⚠ 点击清空按钮失败", 'warning')
+            self.log(f"[{channel_name}] ⚠ 未找到清空按钮", 'warning')
+            return True  # 没找到也返回成功，可能是已经为空
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击清空按钮失败: {str(e)[:50]}", 'warning')
+            return True
 
-        # 步骤3：点击编辑按钮
-        self.log(f"[{channel_name}] 步骤3: 点击编辑按钮...", 'info')
+    async def _step27_click_edit(self, page, channel_name: str):
+        """点击创意素材编辑按钮"""
+        self.log(f"[{channel_name}] 步骤27: 点击编辑按钮...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2160,7 +2440,6 @@ class ChannelProcessor:
                 js_click_code = """
                 () => {
                     const allTd = Array.from(document.querySelectorAll('td'));
-
                     for (let td of allTd) {
                         if (td.innerText && td.innerText.includes('清空')) {
                             let section = td.parentElement;
@@ -2176,13 +2455,10 @@ class ChannelProcessor:
                             }
                         }
                     }
-
                     return false;
                 }
                 """
-
                 click_result = await page.evaluate(js_click_code)
-
                 if click_result:
                     self.log(f"[{channel_name}] ✓ 已通过JavaScript点击编辑按钮", 'success')
                     await asyncio.sleep(0.5)
@@ -2190,11 +2466,14 @@ class ChannelProcessor:
 
             if not edit_clicked:
                 self.log(f"[{channel_name}] ⚠ 点击编辑按钮失败", 'warning')
+            return True
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击编辑按钮失败: {str(e)[:50]}", 'warning')
+            return True
 
-        # 步骤4：点击"批量添加素材"按钮
-        self.log(f"[{channel_name}] 步骤4: 点击'批量添加素材'按钮...", 'info')
+    async def _step28_click_batch_add_material(self, page, channel_name: str):
+        """点击批量添加素材"""
+        self.log(f"[{channel_name}] 步骤28: 点击'批量添加素材'按钮...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2204,49 +2483,203 @@ class ChannelProcessor:
                 'button.el-dropdown-selfdefine:has-text("批量添加素材")',
             ]
 
-            batch_clicked = False
-            for i, selector in enumerate(batch_add_selectors, 1):
+            for selector in batch_add_selectors:
                 try:
                     batch_button = page.locator(selector).first
-
                     if await batch_button.count() > 0:
-                        self.log(f"[{channel_name}] 找到'批量添加素材'按钮（方式{i}）", 'info')
-
+                        self.log(f"[{channel_name}] 找到'批量添加素材'按钮", 'info')
                         try:
                             await batch_button.wait_for(state='visible', timeout=3000)
                         except Exception:
                             pass
-
                         try:
                             await batch_button.click(timeout=2000)
                             await asyncio.sleep(0.5)
                             self.log(f"[{channel_name}] ✓ 已点击'批量添加素材'", 'success')
-                            batch_clicked = True
-                            break
+                            return True
                         except Exception:
                             try:
                                 await batch_button.evaluate("el => el.click()")
                                 await asyncio.sleep(0.5)
                                 self.log(f"[{channel_name}] ✓ 已通过JavaScript点击'批量添加素材'", 'success')
-                                batch_clicked = True
-                                break
+                                return True
                             except Exception:
                                 continue
-                except Exception as e:
+                except Exception:
                     continue
 
-            if not batch_clicked:
-                self.log(f"[{channel_name}] ⚠ 点击'批量添加素材'失败", 'warning')
+            self.log(f"[{channel_name}] ⚠ 点击'批量添加素材'失败", 'warning')
+            return True
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击'批量添加素材'失败: {str(e)[:50]}", 'warning')
+            return True
 
+    async def _step_test_keyword_input(self, page, channel_name: str):
+        """点击素材搜索框（只点击，不输入）"""
+        self.log(f"[{channel_name}] 步骤: 点击素材搜索框...", 'info')
+        await asyncio.sleep(1)
+
+        placeholder = "支持两个关键词查询（空格分隔），结果含两者"
+        try:
+            input_element = page.locator(f'input[placeholder="{placeholder}"]')
+            if await input_element.count() > 0:
+                self.log(f"[{channel_name}] ✓ 找到目标输入框", 'success')
+                try:
+                    await input_element.scroll_into_view_if_needed()
+                    await asyncio.sleep(0.3)
+                    await input_element.click(timeout=3000)
+                except Exception:
+                    try:
+                        await input_element.click(force=True, timeout=3000)
+                    except Exception:
+                        await input_element.evaluate("el => el.click()")
+                await asyncio.sleep(0.5)
+                return True
+            else:
+                self.log(f"[{channel_name}] ❌ 未找到目标输入框", 'error')
+                all_inputs = page.locator('input.el-input__inner')
+                count = await all_inputs.count()
+                self.log(f"[{channel_name}] 当前页面共有 {count} 个 el-input__inner", 'info')
+                for i in range(count):
+                    try:
+                        ph = await all_inputs.nth(i).get_attribute('placeholder')
+                        self.log(f"[{channel_name}]   input[{i}] placeholder='{ph}'", 'info')
+                    except:
+                        pass
+                return False
+        except Exception as e:
+            self.log(f"[{channel_name}] ❌ 操作失败: {str(e)}", 'error')
+            return False
+
+    async def _step_fill_search_keyword(self, page, channel_name: str):
+        """在搜索框中输入短剧名称"""
+        self.log(f"[{channel_name}] 步骤: 输入短剧名称到搜索框...", 'info')
+        await asyncio.sleep(0.3)
+
+        placeholder = "支持两个关键词查询（空格分隔），结果含两者"
+        try:
+            input_element = page.locator(f'input[placeholder="{placeholder}"]')
+            if await input_element.count() > 0:
+                drama_name = self.drama_name or (self.short_dramas[0] if self.short_dramas else '')
+                if drama_name:
+                    await input_element.fill('')
+                    await asyncio.sleep(0.2)
+                    await input_element.fill(drama_name)
+                    await asyncio.sleep(0.5)
+                    self.log(f"[{channel_name}] ✓ 已输入短剧名称: {drama_name}", 'success')
+                else:
+                    self.log(f"[{channel_name}] ⚠ 未配置短剧名称，跳过输入", 'warning')
+                return True
+            else:
+                self.log(f"[{channel_name}] ⚠ 未找到搜索框", 'warning')
+                return False
+        except Exception as e:
+            self.log(f"[{channel_name}] ❌ 操作失败: {str(e)}", 'error')
+            return False
+
+    async def _step_test_click_search(self, page, channel_name: str):
+        """步骤: 在搜索输入框按 Enter 触发搜索"""
+        self.log(f"[{channel_name}] 步骤: 触发搜索...", 'info')
+        await asyncio.sleep(0.3)
+
+        # 找到已输入短剧名称的搜索框，按 Enter 触发搜索
+        placeholder = "支持两个关键词查询（空格分隔），结果含两者"
+        try:
+            input_element = page.locator(f'input[placeholder="{placeholder}"]').first
+            if await input_element.count() > 0:
+                await input_element.focus()
+                await asyncio.sleep(0.2)
+                try:
+                    await page.keyboard.press('Enter')
+                except Exception:
+                    # 如果键盘事件被拦截，尝试点击搜索按钮
+                    search_btn = page.locator('button.el-button--primary:has-text("搜索")').first
+                    if await search_btn.count() > 0:
+                        try:
+                            await search_btn.click(force=True, timeout=2000)
+                        except Exception:
+                            await search_btn.evaluate("el => el.click()")
+                await asyncio.sleep(0.5)
+                self.log(f"[{channel_name}] ✓ 已按Enter触发搜索", 'success')
+                return True
+            else:
+                self.log(f"[{channel_name}] ⚠ 未找到搜索输入框", 'warning')
+                return False
+        except Exception as e:
+            self.log(f"[{channel_name}] ❌ 操作失败: {str(e)}", 'error')
+            return False
+
+    async def _step_test_select_page_size(self, page, channel_name: str):
+        """测试步骤: 将每页显示条数改为100条"""
+        self.log(f"[{channel_name}] 测试步骤: 修改每页显示条数为100条...", 'info')
         await asyncio.sleep(0.5)
 
-        if self.use_custom_material:
-            await self._add_custom_material_only(page, channel_name)
+        # 多选择器方案：Element Plus 需要点击 el-select 包装器才能触发下拉
+        dropdown_selectors = [
+            'div.el-select--mini:has(input[placeholder="请选择"])',
+            '.el-select--mini',
+            'input.el-input__inner[readonly][placeholder="请选择"]',
+        ]
 
-        # 步骤5：点击"提交"按钮
-        self.log(f"[{channel_name}] 步骤5: 点击'提交'按钮...", 'info')
+        clicked = False
+        for selector in dropdown_selectors:
+            try:
+                el = page.locator(selector).first
+                if await el.count() > 0:
+                    self.log(f"[{channel_name}] 找到分页下拉框: {selector}", 'info')
+                    try:
+                        await el.wait_for(state='visible', timeout=3000)
+                    except Exception:
+                        pass
+                    try:
+                        await el.click(timeout=2000)
+                        await asyncio.sleep(0.5)
+                        self.log(f"[{channel_name}] ✓ 已点击分页下拉框", 'success')
+                        clicked = True
+                        break
+                    except Exception:
+                        try:
+                            await el.evaluate("el => el.click()")
+                            await asyncio.sleep(0.5)
+                            self.log(f"[{channel_name}] ✓ 已通过JavaScript点击分页下拉框", 'success')
+                            clicked = True
+                            break
+                        except Exception:
+                            continue
+            except Exception:
+                continue
+
+        if not clicked:
+            self.log(f"[{channel_name}] ⚠ 未找到分页下拉框", 'warning')
+            return False
+
+        await asyncio.sleep(1.5)
+
+        # 只查当前可见的（刚打开的）下拉列表中的选项
+        visible_options = page.locator('ul.el-select-dropdown__list li.el-select-dropdown__item:visible')
+        option_count = await visible_options.count()
+        self.log(f"[{channel_name}] 可见下拉选项共 {option_count} 个", 'info')
+
+        for i in range(option_count):
+            try:
+                opt = visible_options.nth(i)
+                opt_text = await opt.inner_text()
+                if '100' in opt_text and '条' in opt_text:
+                    await opt.click(timeout=2000)
+                    await asyncio.sleep(0.5)
+                    self.log(f"[{channel_name}] ✓ 已选中100条/页", 'success')
+                    return True
+            except Exception:
+                continue
+
+        self.log(f"[{channel_name}] ⚠ 未找到可见的100条/页选项", 'warning')
+        return False
+
+    # ========== 端原生子步骤（从组合步骤中提取） ==========
+
+    async def _step_submit_material(self, page, channel_name: str):
+        """提交素材"""
+        self.log(f"[{channel_name}] 步骤: 点击'提交'按钮...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2287,7 +2720,7 @@ class ChannelProcessor:
                                         continue
                         except Exception:
                             continue
-                    
+
                     if submit_clicked:
                         break
                 except Exception:
@@ -2298,8 +2731,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击'提交'按钮失败: {str(e)[:50]}", 'warning')
 
-        # 步骤6：点击"乱序"按钮
-        self.log(f"[{channel_name}] 步骤6: 点击'乱序'按钮...", 'info')
+        return True
+
+    async def _step_shuffle_material(self, page, channel_name: str):
+        """创意层级乱序"""
+        self.log(f"[{channel_name}] 步骤: 点击'乱序'按钮（创意层级）...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2338,14 +2774,17 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击'乱序'按钮失败: {str(e)[:50]}", 'warning')
 
-        # 步骤7：点击确定按钮
-        self.log(f"[{channel_name}] 步骤7: 点击确定按钮...", 'info')
+        return True
+
+    async def _step_confirm_material(self, page, channel_name: str):
+        """确认素材"""
+        self.log(f"[{channel_name}] 步骤: 点击确定按钮...", 'info')
         await asyncio.sleep(0.3)
 
         try:
             confirm_selectors = self.selectors.get_submit_selector('first_confirm_button')
             confirm_selectors = confirm_selectors if isinstance(confirm_selectors, list) else [confirm_selectors]
-            
+
             for selector in confirm_selectors:
                 try:
                     all_confirm_btns = page.locator(selector)
@@ -2362,8 +2801,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击'确定'按钮失败: {str(e)[:50]}", 'warning')
 
-        # 步骤8：点击标题包"乱序"按钮
-        self.log(f"[{channel_name}] 步骤8: 点击标题包'乱序'按钮...", 'info')
+        return True
+
+    async def _step_shuffle_title_package(self, page, channel_name: str):
+        """标题包乱序"""
+        self.log(f"[{channel_name}] 步骤: 点击标题包'乱序'按钮...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2403,14 +2845,17 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击标题包'乱序'按钮失败: {str(e)[:50]}", 'warning')
 
-        # 步骤9：点击弹窗确定按钮
-        self.log(f"[{channel_name}] 步骤9: 点击弹窗确定按钮...", 'info')
+        return True
+
+    async def _step_confirm_title_package(self, page, channel_name: str):
+        """确认标题包"""
+        self.log(f"[{channel_name}] 步骤: 点击弹窗确定按钮...", 'info')
         await asyncio.sleep(0.3)
 
         try:
             confirm_selectors = self.selectors.get_submit_selector('first_confirm_button')
             confirm_selectors = confirm_selectors if isinstance(confirm_selectors, list) else [confirm_selectors]
-            
+
             for selector in confirm_selectors:
                 try:
                     all_confirm_btns = page.locator(selector)
@@ -2427,8 +2872,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击弹窗'确定'按钮失败: {str(e)[:50]}", 'warning')
 
-        # 步骤10：点击落地页区域的清空按钮
-        self.log(f"[{channel_name}] 步骤10: 点击落地页区域的清空按钮...", 'info')
+        return True
+
+    async def _step_clear_landing_page(self, page, channel_name: str):
+        """清空落地页"""
+        self.log(f"[{channel_name}] 步骤: 点击落地页区域的清空按钮...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2467,8 +2915,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击落地页清空按钮失败: {str(e)[:50]}", 'warning')
 
-        # 步骤11：点击落地页编辑按钮（在第五个td中）
-        self.log(f"[{channel_name}] 步骤11: 点击落地页编辑按钮...", 'info')
+        return True
+
+    async def _step_edit_landing_page(self, page, channel_name: str):
+        """编辑落地页"""
+        self.log(f"[{channel_name}] 步骤: 点击落地页编辑按钮...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2531,8 +2982,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击落地页编辑按钮失败: {str(e)[:50]}", 'warning')
 
-        # 步骤12：点击"手动填写"
-        self.log(f"[{channel_name}] 步骤12: 点击'手动填写'...", 'info')
+        return True
+
+    async def _step_manual_fill_landing_page(self, page, channel_name: str):
+        """手动填写落地页"""
+        self.log(f"[{channel_name}] 步骤: 点击'手动填写'...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2571,8 +3025,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击'手动填写'失败: {str(e)[:50]}", 'warning')
 
-        # 步骤13：点击"全部相同"
-        self.log(f"[{channel_name}] 步骤13: 点击'全部相同'...", 'info')
+        return True
+
+    async def _step_all_same_landing_page(self, page, channel_name: str):
+        """全部相同"""
+        self.log(f"[{channel_name}] 步骤: 点击'全部相同'...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2611,8 +3068,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击'全部相同'失败: {str(e)[:50]}", 'warning')
 
-        # 步骤14：输入落地页链接
-        self.log(f"[{channel_name}] 步骤14: 输入落地页链接...", 'info')
+        return True
+
+    async def _step_input_landing_page_url(self, page, channel_name: str):
+        """输入落地页链接"""
+        self.log(f"[{channel_name}] 步骤: 输入落地页链接...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2621,10 +3081,10 @@ class ChannelProcessor:
                 self.log(f"[{channel_name}] 当前短剧: {current_drama_name}", 'info')
 
                 landing_page_link = self.get_drama_link(current_drama_name, channel_name)
-                
+
                 if landing_page_link:
                     self.log(f"[{channel_name}] 获取到落地页链接: {landing_page_link[:50]}...", 'info')
-                    
+
                     landing_input_selectors = [
                         'input[placeholder="请输入落地页"]',
                         'input[placeholder*="落地页"]',
@@ -2660,8 +3120,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 输入落地页链接失败: {str(e)[:50]}", 'warning')
 
-        # 步骤15：点击确定按钮保存落地页（遍历所有确定按钮，找到可见的）
-        self.log(f"[{channel_name}] 步骤15: 点击确定按钮保存落地页...", 'info')
+        return True
+
+    async def _step_confirm_landing_page(self, page, channel_name: str):
+        """确定保存落地页"""
+        self.log(f"[{channel_name}] 步骤: 点击确定按钮保存落地页...", 'info')
         await asyncio.sleep(0.3)
 
         try:
@@ -2702,7 +3165,7 @@ class ChannelProcessor:
                                         continue
                         except Exception:
                             continue
-                    
+
                     if confirm_clicked:
                         break
                 except Exception:
@@ -2713,8 +3176,11 @@ class ChannelProcessor:
         except Exception as e:
             self.log(f"[{channel_name}] ⚠ 点击确定按钮失败: {str(e)[:50]}", 'warning')
 
-        # 步骤16：点击"生成广告预览"按钮
-        self.log(f"[{channel_name}] 步骤16: 点击'生成广告预览'按钮...", 'info')
+        return True
+
+    async def _step_generate_preview(self, page, channel_name: str):
+        """生成广告预览"""
+        self.log(f"[{channel_name}] 步骤: 点击'生成广告预览'按钮...", 'info')
         await asyncio.sleep(0.5)
 
         try:
@@ -2728,5 +3194,349 @@ class ChannelProcessor:
             self.log(f"[{channel_name}] ⚠ 点击'生成广告预览'按钮失败: {str(e)[:50]}", 'warning')
 
         await asyncio.sleep(1)
-        self.log(f"[{channel_name}] ═══════════ 端原生操作完成 ═══════════", 'success')
+        return True
+
+    async def _step_all_submit_review(self, page, channel_name: str):
+        """全部提交审核"""
+        self.log(f"[{channel_name}] 步骤: 点击'全部提交审核'按钮...", 'info')
+        await asyncio.sleep(0.5)
+
+        try:
+            submit_review_selector = self.selectors.get_submit_selector('all_submit_review')
+            submit_review_btn = page.locator(submit_review_selector).first
+            if await submit_review_btn.count() > 0:
+                await submit_review_btn.click(timeout=2000)
+                await asyncio.sleep(0.5)
+                self.log(f"[{channel_name}] ✓ 已点击'全部提交审核'按钮", 'success')
+        except Exception as e:
+            self.log(f"[{channel_name}] ⚠ 点击'全部提交审核'按钮失败: {str(e)[:50]}", 'warning')
+
+        await asyncio.sleep(1)
+        return True
+
+    async def _step_ad_confirm(self, page, channel_name: str):
+        """广告提交确认"""
+        self.log(f"[{channel_name}] 步骤: 点击确认按钮...", 'info')
+        await asyncio.sleep(0.5)
+
+        confirm_selectors = [
+            'button.w120:has-text("确 定")',
+            'button.w120.el-button--primary:has-text("确 定")',
+            'button.el-popover__reference:has-text("确 定")',
+        ]
+
+        confirm_clicked = False
+        for selector in confirm_selectors:
+            try:
+                btn = page.locator(selector).first
+                if await btn.count() > 0:
+                    await btn.wait_for(state='visible', timeout=2000)
+                    await btn.click(timeout=2000)
+                    await asyncio.sleep(0.5)
+                    self.log(f"[{channel_name}] ✓ 已点击确认按钮", 'success')
+                    confirm_clicked = True
+                    break
+            except Exception:
+                continue
+
+        if not confirm_clicked:
+            self.log(f"[{channel_name}] ⚠ 未找到确认按钮", 'warning')
+
+        await asyncio.sleep(1)
+        return True
+
+    async def _step_click_douyin_clear(self, page, channel_name: str):
+        """点击清空所有资产按钮"""
+        self.log(f"[{channel_name}] 步骤: 点击清空所有资产...", 'info')
+        await asyncio.sleep(0.5)
+
+        try:
+            clear_selectors = [
+                'button:has-text("清空所有资产")',
+                'button.el-button--border:has-text("清空所有资产")',
+            ]
+
+            for selector in clear_selectors:
+                try:
+                    btn = page.locator(selector).first
+                    if await btn.count() > 0 and await btn.is_visible():
+                        await btn.click(timeout=3000)
+                        await asyncio.sleep(1)
+                        self.log(f"[{channel_name}] ✓ 已点击清空所有资产", 'success')
+                        return True
+                except Exception:
+                    continue
+
+            self.log(f"[{channel_name}] ⚠ 未找到清空所有资产按钮", 'warning')
+        except Exception as e:
+            self.log(f"[{channel_name}] ⚠ 点击清空所有资产失败: {str(e)[:50]}", 'warning')
+
+        return True
+
+    async def _step_click_multi_refresh(self, page, channel_name: str):
+        """点击多账户刷新，等待同步完成"""
+        self.log(f"[{channel_name}] 步骤: 点击多账户刷新...", 'info')
+        await asyncio.sleep(0.5)
+
+        try:
+            refresh_btn = page.locator('button:has-text("多账户刷新")').first
+            if await refresh_btn.count() > 0 and await refresh_btn.is_visible():
+                await refresh_btn.click(timeout=3000)
+                self.log(f"[{channel_name}] ✓ 已点击多账户刷新", 'success')
+
+                # 等待出现"资产同步中"（loading 状态）
+                self.log(f"[{channel_name}] 等待资产同步...", 'info')
+                try:
+                    await page.wait_for_function(
+                        '''() => {
+                            const btns = document.querySelectorAll('button');
+                            for (const btn of btns) {
+                                if (btn.textContent.includes('资产同步中')) return true;
+                            }
+                            return false;
+                        }''',
+                        timeout=5000
+                    )
+                    self.log(f"[{channel_name}] 检测到资产同步中", 'info')
+                except Exception:
+                    self.log(f"[{channel_name}] 未检测到资产同步中状态，可能已同步完成", 'info')
+
+                # 等待 loading 消失（恢复为"多账户刷新"）
+                try:
+                    await page.wait_for_function(
+                        '''() => {
+                            const btns = document.querySelectorAll('button');
+                            for (const btn of btns) {
+                                if (btn.textContent.includes('资产同步中')) return false;
+                            }
+                            return document.querySelector('button.is-loading') === null;
+                        }''',
+                        timeout=30000
+                    )
+                    self.log(f"[{channel_name}] ✓ 资产同步完成", 'success')
+                except Exception:
+                    self.log(f"[{channel_name}] 等待同步完成超时", 'warning')
+
+                await asyncio.sleep(1)
+                return True
+
+            self.log(f"[{channel_name}] ⚠ 未找到多账户刷新按钮", 'warning')
+        except Exception as e:
+            self.log(f"[{channel_name}] ⚠ 点击多账户刷新失败: {str(e)[:50]}", 'warning')
+
+        return True
+
+    async def _step_select_douyin_accounts(self, page, channel_name: str):
+        """根据配置的抖音号名称勾选对应的账户"""
+        self.log(f"[{channel_name}] 步骤: 选择抖音账户...", 'info')
+        await asyncio.sleep(0.5)
+
+        # 获取配置的抖音号列表
+        douyin_names = self.douyin_accounts if hasattr(self, 'douyin_accounts') and self.douyin_accounts else []
+        if not douyin_names:
+            self.log(f"[{channel_name}] 未配置抖音号，跳过选择", 'warning')
+            return True
+
+        self.log(f"[{channel_name}] 待匹配抖音号: {douyin_names}", 'info')
+
+        checked_count = 0
+        for douyin_name in douyin_names:
+            try:
+                # 查找 label 中包含该抖音号名称的 checkbox
+                checkbox_label = page.locator(f'label.el-checkbox:has(div.product-name:text("{douyin_name}"))').first
+                if await checkbox_label.count() == 0:
+                    # 尝试模糊匹配
+                    checkbox_label = page.locator(f'label.el-checkbox:has-text("{douyin_name}")').first
+                if await checkbox_label.count() == 0:
+                    self.log(f"[{channel_name}] ⚠ 未找到抖音号 [{douyin_name}]", 'warning')
+                    continue
+
+                # 检查是否已勾选
+                checkbox_input = checkbox_label.locator('input.el-checkbox__original')
+                is_checked = await checkbox_input.is_checked() if await checkbox_input.count() > 0 else False
+
+                if not is_checked:
+                    await checkbox_label.click()
+                    await asyncio.sleep(0.3)
+                    self.log(f"[{channel_name}] ✓ 已勾选 [{douyin_name}]", 'success')
+                    checked_count += 1
+                else:
+                    self.log(f"[{channel_name}] [{douyin_name}] 已勾选，跳过", 'info')
+
+            except Exception as e:
+                self.log(f"[{channel_name}] ⚠ 勾选 [{douyin_name}] 失败: {str(e)[:50]}", 'warning')
+
+        self.log(f"[{channel_name}] 抖音号选择完成，共勾选 {checked_count} 个", 'info')
+        return True
+
+    async def _step_click_douyin_id(self, page, channel_name: str):
+        """点击抖音号按钮"""
+        self.log(f"[{channel_name}] 步骤: 点击抖音号按钮...", 'info')
+        await asyncio.sleep(0.5)
+
+        try:
+            douyin_selectors = [
+                'button:has-text("抖音号")',
+                'button.el-button:has-text("抖音号")',
+                'span:has-text("抖音号")',
+            ]
+
+            for selector in douyin_selectors:
+                try:
+                    btn = page.locator(selector).first
+                    if await btn.count() > 0 and await btn.is_visible():
+                        await btn.click(timeout=3000)
+                        await asyncio.sleep(1)
+                        self.log(f"[{channel_name}] ✓ 已点击抖音号按钮", 'success')
+                        return True
+                except Exception:
+                    continue
+
+            self.log(f"[{channel_name}] ⚠ 未找到抖音号按钮", 'warning')
+        except Exception as e:
+            self.log(f"[{channel_name}] ⚠ 点击抖音号按钮失败: {str(e)[:50]}", 'warning')
+
+        return True
+
+    async def _step_click_confirm1(self, page, channel_name: str):
+        """点击主弹窗的确定按钮（限定在 el-dialog__footer 内）"""
+        self.log(f"[{channel_name}] 步骤: 点击确定按钮...", 'info')
+        await asyncio.sleep(0.5)
+
+        confirm_selectors = self.selectors.get_submit_selector('dialog_confirm')
+        confirm_selectors = confirm_selectors if isinstance(confirm_selectors, list) else [confirm_selectors]
+
+        confirm_clicked = False
+        for selector_idx, selector in enumerate(confirm_selectors, 1):
+            try:
+                all_confirm_btns = page.locator(selector)
+                count = await all_confirm_btns.count()
+
+                for i in range(count):
+                    try:
+                        btn = all_confirm_btns.nth(i)
+                        is_visible = await btn.is_visible()
+                        if is_visible:
+                            try:
+                                await btn.click(timeout=2000)
+                                await asyncio.sleep(0.5)
+                                self.log(f"[{channel_name}] ✓ 已点击确定按钮", 'success')
+                                confirm_clicked = True
+                                break
+                            except Exception:
+                                try:
+                                    await btn.evaluate("el => el.click()")
+                                    await asyncio.sleep(0.5)
+                                    self.log(f"[{channel_name}] ✓ 已通过JavaScript点击确定按钮", 'success')
+                                    confirm_clicked = True
+                                    break
+                                except Exception:
+                                    continue
+                    except Exception:
+                        continue
+
+                if confirm_clicked:
+                    break
+            except Exception:
+                continue
+
+        if not confirm_clicked:
+            self.log(f"[{channel_name}] ⚠ 未找到确定按钮", 'warning')
+
+        return True
+
+    async def _step_click_confirm2(self, page, channel_name: str):
+        """点击主弹窗的确定按钮"""
+        self.log(f"[{channel_name}] 步骤: 点击确定按钮...", 'info')
+        await asyncio.sleep(0.5)
+
+        confirm_selectors = self.selectors.get_submit_selector('first_confirm_button')
+        confirm_selectors = confirm_selectors if isinstance(confirm_selectors, list) else [confirm_selectors]
+
+        confirm_clicked = False
+        for selector_idx, selector in enumerate(confirm_selectors, 1):
+            try:
+                all_confirm_btns = page.locator(selector)
+                count = await all_confirm_btns.count()
+
+                for i in range(count):
+                    try:
+                        btn = all_confirm_btns.nth(i)
+                        is_visible = await btn.is_visible()
+                        if is_visible:
+                            try:
+                                await btn.click(timeout=2000)
+                                await asyncio.sleep(0.5)
+                                self.log(f"[{channel_name}] ✓ 已点击小号确认按钮", 'success')
+                                confirm_clicked = True
+                                break
+                            except Exception:
+                                try:
+                                    await btn.evaluate("el => el.click()")
+                                    await asyncio.sleep(0.5)
+                                    self.log(f"[{channel_name}] ✓ 已通过JavaScript点击小号确认按钮", 'success')
+                                    confirm_clicked = True
+                                    break
+                                except Exception:
+                                    continue
+                    except Exception:
+                        continue
+
+                if confirm_clicked:
+                    break
+            except Exception:
+                continue
+
+        if not confirm_clicked:
+            self.log(f"[{channel_name}] ⚠ 未找到小号确认按钮", 'warning')
+
+        return True
+
+    async def _step_click_confirm_test(self, page, channel_name: str):
+        """测试确认按钮 - 使用与_step11完全相同的逻辑"""
+        self.log(f"[{channel_name}] 测试: 点击确定按钮...", 'info')
+        await asyncio.sleep(0.5)
+
+        confirm_selectors = self.selectors.get_submit_selector('first_confirm_button')
+        confirm_selectors = confirm_selectors if isinstance(confirm_selectors, list) else [confirm_selectors]
+
+        confirm_clicked = False
+        for selector_idx, selector in enumerate(confirm_selectors, 1):
+            try:
+                all_confirm_btns = page.locator(selector)
+                count = await all_confirm_btns.count()
+                self.log(f"[{channel_name}] 选择器{selector_idx} [{selector[:60]}] 找到 {count} 个", 'info')
+
+                for i in range(count):
+                    try:
+                        btn = all_confirm_btns.nth(i)
+                        is_visible = await btn.is_visible()
+                        if is_visible:
+                            self.log(f"[{channel_name}] 找到可见按钮（选择器{selector_idx}，第 {i+1} 个）", 'info')
+                            try:
+                                await btn.click(timeout=2000)
+                                await asyncio.sleep(0.5)
+                                self.log(f"[{channel_name}] ✓ 已点击确定按钮", 'success')
+                                confirm_clicked = True
+                                break
+                            except Exception:
+                                try:
+                                    await btn.evaluate("el => el.click()")
+                                    await asyncio.sleep(0.5)
+                                    self.log(f"[{channel_name}] ✓ 已通过JavaScript点击确定按钮", 'success')
+                                    confirm_clicked = True
+                                    break
+                                except Exception:
+                                    continue
+                    except Exception:
+                        continue
+
+                if confirm_clicked:
+                    break
+            except Exception:
+                continue
+
+        if not confirm_clicked:
+            self.log(f"[{channel_name}] ⚠ 未找到确定按钮", 'warning')
+
         return True

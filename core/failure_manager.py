@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass, field, asdict
 
+from .project_root import get_project_root
+
 
 @dataclass
 class FailedChannel:

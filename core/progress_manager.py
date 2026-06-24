@@ -12,6 +12,8 @@ from typing import Dict, List, Any, Optional, Tuple
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
+from .project_root import get_project_root
+
 
 @dataclass
 class TaskProgress:

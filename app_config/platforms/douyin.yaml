@@ -1,0 +1,109 @@
+# 抖音推广平台配置模板
+# 可根据实际需求修改选择器和流程
+
+platform:
+  id: "douyin"
+  name: "抖音推广平台"
+  version: "1.0"
+  description: "抖音广告投放平台"
+
+# 基础URL
+base_url: "https://promotion.douyin.com"
+
+# 登录URL
+login_url: "https://promotion.douyin.com/login"
+
+# 平台特性
+features:
+  - name: "multi_account"
+    enabled: true
+    description: "支持多账户"
+  - name: "material_upload"
+    enabled: true
+    description: "支持素材上传"
+  - name: "mini_program"
+    enabled: false
+    description: "不支持小程序"
+
+# 选择器定义（示例，需根据实际页面修改）
+selectors:
+  # 登录相关
+  username_input:
+    default: "input[name='username']"
+    v2: "#username"
+
+  password_input:
+    default: "input[name='password']"
+    v2: "#password"
+
+  login_button:
+    default: "button[type='submit']"
+
+  # 创作相关
+  create_button:
+    default: ".create-center-btn"
+
+  upload_button:
+    default: "input[type='file']"
+
+  title_input:
+    default: ".video-title input"
+
+  description_input:
+    default: ".video-desc textarea"
+
+  publish_button:
+    default: ".publish-btn"
+
+# 流程定义（示例）
+flows:
+  login:
+    description: "登录流程"
+    steps:
+      - name: "打开登录页"
+        action: goto
+        value: "${login_url}"
+
+      - name: "输入用户名"
+        action: input
+        selector: "${selectors.username_input.default}"
+        value: "${account.username}"
+
+      - name: "输入密码"
+        action: input
+        selector: "${selectors.password_input.default}"
+        value: "${account.password}"
+
+      - name: "点击登录"
+        action: click
+        selector: "${selectors.login_button.default}"
+        wait_for: ".dashboard"
+
+  upload:
+    description: "上传素材流程"
+    steps:
+      - name: "进入创作中心"
+        action: click
+        selector: "${selectors.create_button.default}"
+
+      - name: "选择文件"
+        action: upload
+        selector: "${selectors.upload_button.default}"
+        value: "${material.path}"
+
+      - name: "填写标题"
+        action: input
+        selector: "${selectors.title_input.default}"
+        value: "${drama.title}"
+
+      - name: "填写描述"
+        action: input
+        selector: "${selectors.description_input.default}"
+        value: "${drama.description}"
+
+      - name: "发布"
+        action: click
+        selector: "${selectors.publish_button.default}"
+
+# 渠道映射（按需配置）
+channel_flow_mapping: {}

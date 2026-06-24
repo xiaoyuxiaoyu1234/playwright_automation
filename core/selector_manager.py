@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Dict, List, Union, Optional
 
 from .exceptions import ConfigFileError, DataNotFoundError
+from .project_root import get_project_root
 
 
 class SelectorManager:
@@ -31,7 +32,7 @@ class SelectorManager:
         if config_path:
             self.config_path = Path(config_path)
         else:
-            self.config_path = Path(__file__).parent.parent / 'config' / 'selectors.json'
+            self.config_path = Path(__file__).parent.parent / 'app_config' / 'selectors.json'
         
         self._selectors: Dict[str, Dict] = {}
         self._load_selectors()

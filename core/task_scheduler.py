@@ -40,6 +40,7 @@ class TaskInfo:
     """任务信息"""
     channel: Dict[str, Any]
     accounts: List[str]
+    douyin_accounts: Optional[List[str]] = None
     status: ChannelStatus = ChannelStatus.IDLE
     result: Optional[ChannelResult] = None
     completed_steps: int = 0
@@ -75,7 +76,8 @@ class TaskScheduler:
         short_drama_links: Optional[Dict[str, Dict[str, str]]] = None,
         short_drama_materials: Optional[Dict[str, List[str]]] = None,
         progress_dir: Optional[str] = None,
-        drama_queue: Optional[Any] = None
+        drama_queue: Optional[Any] = None,
+        browser_manager: Optional[BrowserManager] = None
     ) -> None:
         config = get_config()
         self.concurrent_limit: int = concurrent_limit if concurrent_limit is not None else config.scheduler.concurrent_limit
@@ -88,6 +90,7 @@ class TaskScheduler:
         self.short_drama_materials: Dict[str, List[str]] = short_drama_materials or {}
         self.use_custom_material: bool = False
         self.drama_queue: Optional[Any] = drama_queue
+        self.browser_manager: Optional[BrowserManager] = browser_manager
 
         self._semaphore: Optional[asyncio.Semaphore] = None
         self._status: SchedulerStatus = SchedulerStatus.IDLE
@@ -96,9 +99,9 @@ class TaskScheduler:
         self._active_tasks: Dict[str, asyncio.Task[None]] = {}
         self._processors: Dict[str, ChannelProcessor] = {}
         self._results: List[ChannelResult] = []
-        
+
         self.progress_manager: ProgressManager = ProgressManager(progress_dir)
-        
+
         self._current_drama_task: Optional[Any] = None
         self._current_drama_channels: List[Any] = []
         self._browser_manager: Optional[BrowserManager] = None
@@ -189,7 +192,8 @@ class TaskScheduler:
             )
             self._notify_stats_update()
 
-            flow_type = ChannelProcessor.get_flow_type_for_channel(channel_id)
+            # 使用数据库中渠道的 flow_type，而非配置文件
+            flow_type = task_info.channel.get('flow_type', 'standard')
 
             processor = ChannelProcessor(
                 log_callback=self.log_callback,
@@ -377,6 +381,50 @@ class TaskScheduler:
         self._drama_status = DramaSchedulerStatus.IDLE
         self.log("═══════════ 短剧任务队列结束 ═══════════", 'info')
 
+    async def execute_single_drama(
+        self,
+        drama_task: Any,
+        channels: List[Dict[str, Any]],
+        accounts_by_channel: Dict[str, List[str]]
+    ) -> None:
+        """
+        执行单个短剧任务（供外部调用）
+
+        Args:
+            drama_task: 短剧任务对象
+            channels: 渠道列表
+            accounts_by_channel: 按渠道名称分配的账户字典
+        """
+        if self._drama_status == DramaSchedulerStatus.RUNNING:
+            self.log("短剧队列已在运行中", 'warning')
+            return
+
+        self._drama_status = DramaSchedulerStatus.RUNNING
+        if not self._browser_manager:
+            self._browser_manager = self.browser_manager
+
+        self._current_drama_task = drama_task
+        task_id_str = str(drama_task.id)
+        self.drama_queue.set_task_status(drama_task.id, "running")
+        self._notify_drama_task_update(task_id_str, "running", f"开始执行: {drama_task.name}")
+
+        try:
+            await self._close_all_channel_pages()
+            await self._execute_drama_task(drama_task, channels, accounts_by_channel)
+
+            self.drama_queue.set_task_status(drama_task.id, "completed")
+            self._notify_drama_task_update(task_id_str, "completed", "执行完成")
+            self.log(f"短剧 [{drama_task.name}] 执行完成", 'success')
+
+        except Exception as e:
+            self.log(f"短剧 [{drama_task.name}] 执行失败: {str(e)}", 'error')
+            self.drama_queue.set_task_status(drama_task.id, "failed", str(e))
+            self._notify_drama_task_update(task_id_str, "failed", str(e))
+        finally:
+            self._current_drama_task = None
+            self._results.clear()
+            self._drama_status = DramaSchedulerStatus.IDLE
+
     async def _close_all_channel_pages(self) -> None:
         """关闭所有渠道页面"""
         if not self._browser_manager:
@@ -402,7 +450,12 @@ class TaskScheduler:
         except Exception as e:
             self.log(f"关闭页面时出错: {str(e)}", 'warning')
 
-    async def _execute_drama_task(self, drama_task: Any, channels: List[Dict[str, Any]], accounts_by_channel: Dict[str, List[str]]) -> None:
+    async def _execute_drama_task(
+        self,
+        drama_task: Any,
+        channels: List[Dict[str, Any]],
+        accounts_by_channel: Dict[str, List[str]]
+    ) -> None:
         """执行单个短剧任务的所有渠道"""
         self._task_queue.clear()
         self._active_tasks.clear()
@@ -410,18 +463,33 @@ class TaskScheduler:
 
         drama_name = drama_task.name
         drama_id = drama_task.id
-        drama_links = drama_task.links
+        drama_links = drama_task.links  # {channel_id: link_url} 存储格式
         drama_materials = drama_task.materials
 
+        # 将 channel_id key 转换为 channel_name key（处理器按名称查找）
+        channel_id_map = {ch['id']: ch['name'] for ch in channels}
+        resolved_drama_links = {}
+        for ch_id, link in (drama_links or {}).items():
+            ch_name = channel_id_map.get(ch_id)
+            if ch_name:
+                resolved_drama_links[ch_name] = link
+
         processor_short_dramas = [drama_name]
-        processor_short_drama_links = {drama_name: drama_links} if drama_links else {}
+        processor_short_drama_links = {drama_name: resolved_drama_links} if resolved_drama_links else {}
         processor_short_drama_materials = {drama_name: drama_materials} if drama_materials else {}
+        drama_douyin_accounts = getattr(drama_task, 'douyin_accounts', None) or []
 
         for channel in channels:
             channel_name = channel['name']
             channel_accounts = accounts_by_channel.get(channel_name, [])
+
+            if not channel_accounts:
+                self.log(f"[{drama_name}] 渠道 [{channel_name}] 无可用账户，跳过", 'warning')
+                continue
+
             self.log(f"[{drama_name}] 渠道 [{channel_name}] 分配账户: {channel_accounts[:3]}{'...' if len(channel_accounts) > 3 else ''}", 'info')
             task_info = TaskInfo(channel=channel, accounts=channel_accounts)
+            task_info.douyin_accounts = drama_douyin_accounts
             self._task_queue.append(task_info)
 
         self._semaphore = asyncio.Semaphore(self.concurrent_limit)
@@ -463,6 +531,26 @@ class TaskScheduler:
         failed_count = sum(1 for r in self._results if not r.success and not r.was_skipped)
         self.log(f"短剧 [{drama_name}] 投放完成: 成功 {success_count}, 跳过 {skipped_count}, 失败 {failed_count}", 'info')
 
+        # 为所有使用过的账户打上短剧标签
+        try:
+            from database.session import session_scope
+            from database.models import DramaAccount
+            all_account_ids = set()
+            for ch in channels:
+                for acc_id in accounts_by_channel.get(ch['name'], []):
+                    all_account_ids.add(acc_id)
+
+            with session_scope() as session:
+                for acc_id in all_account_ids:
+                    # 删除该账户旧的短剧标签，替换为当前短剧
+                    session.query(DramaAccount).filter(
+                        DramaAccount.account_id == acc_id
+                    ).delete()
+                    session.add(DramaAccount(drama_name=drama_name, account_id=acc_id))
+                self.log(f"已为 {len(all_account_ids)} 个账户更新短剧标签: {drama_name}", 'info')
+        except Exception as e:
+            self.log(f"标记短剧标签失败: {str(e)}", 'warning')
+
     async def _process_drama_channel_task(
         self, 
         task_info: TaskInfo,
@@ -485,17 +573,28 @@ class TaskScheduler:
             task_info.status = ChannelStatus.RUNNING
             self._notify_stats_update()
 
-            flow_type = ChannelProcessor.get_flow_type_for_channel(channel_id)
+            # 使用数据库中渠道的 flow_type，而非配置文件
+            flow_type = task_info.channel.get('flow_type', 'standard')
+
+            # 获取实际的素材数据（short_drama_materials 是 dict: {drama_name: materials_value}）
+            materials_value = short_drama_materials.get(drama_name, []) if isinstance(short_drama_materials, dict) else short_drama_materials
+            has_materials = materials_value and (
+                (isinstance(materials_value, list) and materials_value) or
+                (isinstance(materials_value, str) and materials_value.strip())
+            )
+            # 有素材时自动启用自定义素材模式（忽略全局use_custom_material设置）
+            use_custom = bool(has_materials)
 
             processor = ChannelProcessor(
                 log_callback=self.log_callback,
                 short_dramas=short_dramas,
                 short_drama_links=short_drama_links,
                 short_drama_materials=short_drama_materials,
-                use_custom_material=self.use_custom_material,
+                use_custom_material=use_custom,
                 drama_name=drama_name,
                 drama_id=drama_id,
-                flow_type=flow_type
+                flow_type=flow_type,
+                douyin_accounts=task_info.douyin_accounts
             )
             self._processors[channel_id] = processor
 

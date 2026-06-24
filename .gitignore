@@ -10,7 +10,6 @@ __pycache__/
 .Python
 build/
 develop-eggs/
-dist/
 downloads/
 eggs/
 .eggs/
@@ -24,7 +23,8 @@ wheels/
 .installed.cfg
 *.egg
 
-# PyInstaller
+# PyInstaller output (root dist/ only)
+/dist/
 *.manifest
 *.spec
 
@@ -71,16 +71,28 @@ logs/
 *.log
 debug.log
 
-# Progress files
-progress/
+# Runtime data
+data/
+records/
+dist.zip
+build_exe/
+
+# JSON runtime (keep config JSONs, ignore runtime JSONs)
 *.json
-!config/*.json
+!app_config/*.json
 !assets/*.json
 
+# Environment
+.env
+
 # Sensitive data
-config/account_config.json
+app_config/account_config.json
 zhanghu.csv
-config/short_dramas.csv
+app_config/short_dramas.csv
+
+# Node.js
+node_modules/
+frontend-vue/node_modules/
 
 # OS generated files
 .DS_Store
@@ -90,6 +102,7 @@ config/short_dramas.csv
 .Trashes
 ehthumbs.db
 Thumbs.db
+*.lnk
 
 # Playwright
 playwright/.local-browsers/
