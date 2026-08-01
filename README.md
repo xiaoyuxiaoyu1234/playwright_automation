@@ -1,6 +1,6 @@
-# 短剧广告投放自动化平台
+# 短剧/漫剧广告投放自动化平台
 
-基于 **Playwright + FastAPI + Vue 3** 的全栈短剧广告投放自动化平台。通过浏览器自动化技术模拟人工投放操作，实现多渠道并发执行、智能任务调度和全链路可观测。
+基于 **Playwright + FastAPI + Vue 3** 的全栈短剧/漫剧广告投放自动化平台。通过浏览器自动化技术模拟人工投放操作，实现多渠道并发执行、智能任务调度和全链路可观测。
 
 ---
 
@@ -134,13 +134,13 @@ class ClickChangeButton(BaseStep):
 - **任务规划** — `TaskPlanner` 根据意图生成有序的 `ExecutionPlan`
 - **任务执行** — `TaskExecutor` 按步骤执行，支持异步工具调用
 - **记忆管理** — `Memory`（deque，100 条上限）
-- **注册工具** — 35+ 个工具覆盖渠道/账号/短剧 CRUD、队列控制、定时任务、浏览器管理、Excel/CSV/JSON 数据处理
+- **注册工具** — 35+ 个工具覆盖渠道/账号/短剧漫剧 CRUD、队列控制、定时任务、浏览器管理、Excel/CSV/JSON 数据处理
 
 ### 飞书机器人 (`hermes_skill_drama.py`)
 
 基于 Hermes Skill 框架，实现 `run(context)` 入口点：
 - 60+ 条聊天命令，通过 `httpx` 异步调用后端 API
-- 覆盖账号管理、渠道管理、短剧管理、任务执行、队列控制、定时任务、系统维护、数据工具等全部功能
+- 覆盖账号管理、渠道管理、短剧/漫剧管理、任务执行、队列控制、定时任务、系统维护、数据工具等全部功能
 - 所有 API 调用记录写入本地日志
 
 ### 数据层 (`database/`)
@@ -199,9 +199,9 @@ python run.py
 backend/              # FastAPI 后端
 ├── main.py           # 应用入口、CORS、静态文件、SPA 回退
 ├── routers/          # 15+ 路由模块
-│   ├── config.py     # 渠道/账号/短剧 CRUD
+│   ├── config.py     # 渠道/账号/短剧漫剧 CRUD
 │   ├── tasks.py      # 单任务执行
-│   ├── drama_queue.py# 短剧任务队列
+│   ├── drama_queue.py# 短剧/漫剧任务队列
 │   ├── scheduler.py  # 定时任务
 │   ├── websocket.py  # WebSocket 实时日志
 │   ├── brain.py      # AI 智能体
@@ -277,7 +277,7 @@ toolkit/              # 可扩展工具箱
 | GET | `/api/drama-queue` | 队列内容 |
 | POST | `/api/drama-queue/start` | 启动队列 |
 | POST | `/api/drama-queue/stop` | 停止队列 |
-| POST | `/api/drama-queue/import-all` | 导入所有短剧 |
+| POST | `/api/drama-queue/import-all` | 导入所有短剧/漫剧 |
 
 ### 执行与监控
 | 方法 | 路径 | 说明 |
